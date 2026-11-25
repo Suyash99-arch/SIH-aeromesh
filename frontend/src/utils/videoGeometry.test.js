@@ -55,3 +55,53 @@ test("mapBboxToRenderedRect - scales pixel coordinates into letterboxed video", 
   assert.equal(mapped.w, 100);
   assert.equal(mapped.h, 100);
 });
+
+test("mapBboxToRenderedRect - scales normalized bbox coordinates", () => {
+  const renderedRect = computeRenderedVideoRect({
+    videoWidth: 1000,
+    videoHeight: 500,
+    elementWidth: 1000,
+    elementHeight: 1000,
+    objectFit: "contain",
+  });
+
+  const mapped = mapBboxToRenderedRect([0.1, 0.2, 0.5, 0.6], renderedRect);
+  assert.equal(mapped.x, 100);
+  assert.equal(mapped.y, 250 + 100);
+  assert.equal(mapped.w, 400);
+  assert.equal(mapped.h, 200);
+});
+
+test("mapBboxToRenderedRect - returns null for null, invalid, or missing scaleX/scaleY", () => {
+  const renderedRect = computeRenderedVideoRect({
+    videoWidth: 1920,
+    videoHeight: 1080,
+    elementWidth: 1920,
+    elementHeight: 1080,
+  });
+
+  assert.equal(mapBboxToRenderedRect(null, renderedRect), null);
+  assert.equal(mapBboxToRenderedRect([1, 2, 3], renderedRect), null);
+  assert.equal(mapBboxToRenderedRect([NaN, 10, 50, 60], renderedRect), null);
+  assert.equal(mapBboxToRenderedRect([100, 50, 200, 150], { left: 0, top: 0, width: 100, height: 100 }), null);
+});
+
+test("computeRenderedVideoRect - handles videoWidth = 0 safely without NaN", () => {
+  const rect = computeRenderedVideoRect({
+    videoWidth: 0,
+    videoHeight: 0,
+    elementWidth: 800,
+    elementHeight: 600,
+    objectFit: "contain",
+  });
+
+  assert.ok(Number.isFinite(rect.left));
+  assert.ok(Number.isFinite(rect.top));
+  assert.ok(Number.isFinite(rect.width));
+  assert.ok(Number.isFinite(rect.height));
+  assert.ok(Number.isFinite(rect.scaleX));
+  assert.ok(Number.isFinite(rect.scaleY));
+
+  const mapped = mapBboxToRenderedRect([0.1, 0.1, 0.5, 0.5], rect);
+  assert.ok(mapped && Number.isFinite(mapped.x) && Number.isFinite(mapped.w));
+});

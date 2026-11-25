@@ -432,7 +432,13 @@ export default function VideoPlayer({
 
     const vw = video.videoWidth || rect.width;
     const vh = video.videoHeight || rect.height;
-    const renderedRect = computeRenderedVideoRect(rect.width, rect.height, vw, vh, "contain");
+    const renderedRect = computeRenderedVideoRect({
+      videoWidth: vw,
+      videoHeight: vh,
+      elementWidth: rect.width,
+      elementHeight: rect.height,
+      objectFit: "contain",
+    });
 
     const CLASS_COLORS = {
       car: "#22d3ee", truck: "#f59e0b", bus: "#a78bfa", van: "#34d399",
@@ -448,10 +454,15 @@ export default function VideoPlayer({
     const currentRenderedBoxes = [];
 
     for (const det of dets) {
-      const [x1, y1, x2, y2] = mapBboxToRenderedRect(det.bbox, renderedRect, vw, vh);
-      const w = x2 - x1;
-      const h = y2 - y1;
-      if (w < 2 || h < 2) continue;
+      const box = mapBboxToRenderedRect(det.bbox, renderedRect);
+      if (!box) continue;
+      const x1 = box.x;
+      const y1 = box.y;
+      const x2 = box.x + box.w;
+      const y2 = box.y + box.h;
+      const w = box.w;
+      const h = box.h;
+      if (!Number.isFinite(w) || !Number.isFinite(h) || w < 2 || h < 2) continue;
 
       const tid = det.track_id || det.object_id;
       const isSelected = activeSelectedId && (tid === activeSelectedId || `OBJ_${tid}` === activeSelectedId || activeSelectedId === `OBJ_${tid}`);

@@ -74,28 +74,39 @@ export function computeRenderedVideoRect({
 
 export function mapBboxToRenderedRect(bbox, renderedRect) {
   if (!bbox || !Array.isArray(bbox) || bbox.length < 4) return null;
+  if (!renderedRect || typeof renderedRect !== "object") return null;
   const [b0, b1, b2, b3] = bbox.slice(0, 4).map(Number);
   if (![b0, b1, b2, b3].every(Number.isFinite)) return null;
+
+  const left = Number(renderedRect.left ?? 0);
+  const top = Number(renderedRect.top ?? 0);
+  const width = Number(renderedRect.width);
+  const height = Number(renderedRect.height);
+  const scaleX = Number(renderedRect.scaleX);
+  const scaleY = Number(renderedRect.scaleY);
 
   const isNormalized = b0 <= 1.0 && b1 <= 1.0 && b2 <= 1.0 && b3 <= 1.0;
 
   let x1, y1, x2, y2;
   if (isNormalized) {
-    x1 = renderedRect.left + b0 * renderedRect.width;
-    y1 = renderedRect.top + b1 * renderedRect.height;
-    x2 = renderedRect.left + b2 * renderedRect.width;
-    y2 = renderedRect.top + b3 * renderedRect.height;
+    if (![left, top, width, height].every(Number.isFinite)) return null;
+    x1 = left + b0 * width;
+    y1 = top + b1 * height;
+    x2 = left + b2 * width;
+    y2 = top + b3 * height;
   } else {
-    x1 = renderedRect.left + b0 * renderedRect.scaleX;
-    y1 = renderedRect.top + b1 * renderedRect.scaleY;
-    x2 = renderedRect.left + b2 * renderedRect.scaleX;
-    y2 = renderedRect.top + b3 * renderedRect.scaleY;
+    if (![left, top, scaleX, scaleY].every(Number.isFinite)) return null;
+    x1 = left + b0 * scaleX;
+    y1 = top + b1 * scaleY;
+    x2 = left + b2 * scaleX;
+    y2 = top + b3 * scaleY;
   }
 
-  return {
-    x: Math.min(x1, x2),
-    y: Math.min(y1, y2),
-    w: Math.abs(x2 - x1),
-    h: Math.abs(y2 - y1),
-  };
+  const x = Math.min(x1, x2);
+  const y = Math.min(y1, y2);
+  const w = Math.abs(x2 - x1);
+  const h = Math.abs(y2 - y1);
+  if (![x, y, w, h].every(Number.isFinite)) return null;
+
+  return { x, y, w, h };
 }
