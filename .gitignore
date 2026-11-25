@@ -76,6 +76,7 @@ database.db
 
 # Logs
 *.log
+dev-log.txt
 
 # IDE and agent metadata
 .vscode/*
