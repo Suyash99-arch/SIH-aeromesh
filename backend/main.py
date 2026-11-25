@@ -1213,7 +1213,33 @@ def log_process_memory(event: str) -> None:
     logger.warning("Process memory event=%s rss_mb=%.1f", event, rss_mb)
 
 
-def _local_storage_usage_bytes() -> int:
+_storage_usage_cache: Dict[str, Any] = {"ts": 0.0, "bytes": 0}
+
+
+def _scan_dir_bytes(root: Path) -> int:
+    total = 0
+    stack = [str(root)]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
+
+
+def _local_storage_usage_bytes(force_refresh: bool = False) -> int:
+    now = time.monotonic()
+    if not force_refresh and (now - _storage_usage_cache["ts"]) < 5.0:
+        return int(_storage_usage_cache["bytes"])
     roots = [DATA_DIR]
     is_s3 = os.getenv("STORAGE_BACKEND", "").strip().lower() == "s3" or bool(os.getenv("S3_BUCKET"))
     if not is_s3:
@@ -1232,12 +1258,9 @@ def _local_storage_usage_bytes() -> int:
         if resolved_root in seen:
             continue
         seen.add(resolved_root)
-        for path in resolved_root.rglob("*"):
-            if path.is_file():
-                try:
-                    total += path.stat().st_size
-                except OSError:
-                    continue
+        total += _scan_dir_bytes(resolved_root)
+    _storage_usage_cache["ts"] = now
+    _storage_usage_cache["bytes"] = total
     return total
 
 
@@ -3553,7 +3576,8 @@ async def upload_video_chunk(
         raise HTTPException(status_code=400, detail=str(exc))
 
     try:
-        prune_stale_uploads(DATA_DIR)
+        if chunk_index == 0:
+            prune_stale_uploads(DATA_DIR)
         lock = upload_lock(f"{mission_id}:{upload_id}")
         await run_in_threadpool(lock.acquire)
         try:
