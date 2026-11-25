@@ -26,6 +26,7 @@ from backend.spatial_fusion import (
     TriangleMesh,
     compute_reprojection_error,
     unproject_pixel_to_ray,
+    classify_object_motion_state,
 )
 
 logger = logging.getLogger(__name__)
@@ -193,6 +194,27 @@ def run_3d_fusion_for_mission(
     authoritative_tracks = mission_data.get("tracks") or []
     authoritative_observations = (mission_data.get("detections") or {}).get("observations") or []
 
+    # Check detections.json in mission directory if manifest lacked tracks/observations
+    detections_json_path = mission_dir / "detections.json"
+    if detections_json_path.exists():
+        try:
+            with open(detections_json_path, "r", encoding="utf-8") as f_det:
+                det_json = json.load(f_det)
+                if not authoritative_tracks:
+                    authoritative_tracks = (
+                        det_json.get("tracks")
+                        or det_json.get("scene_analysis", {}).get("per_object_evidence")
+                        or []
+                    )
+                if not authoritative_observations:
+                    authoritative_observations = (
+                        det_json.get("observations")
+                        or (det_json.get("detections") or {}).get("observations")
+                        or []
+                    )
+        except Exception as det_exc:
+            logger.warning(f"Could not read detections.json {detections_json_path}: {det_exc}")
+
     # Get sampling interval from reconstruction extraction audit
     recon_meta_path = recon_dir / "reconstruction_metadata.json"
     sampling_interval = 12
@@ -267,7 +289,7 @@ def run_3d_fusion_for_mission(
                 sx = cam_w / max(1.0, video_w)
                 sy = cam_h / max(1.0, video_h)
 
-                bbox = obs.get("boundingBox") or obs.get("bbox") or [0, 0, 10, 10]
+                bbox = obs.get("boundingBox") or obs.get("bbox") or obs.get("bbox_2d") or obs.get("bounding_box") or [0, 0, 10, 10]
                 cx_cam = float((bbox[0] + bbox[2]) / 2.0) * sx
                 cy_cam = float((bbox[1] + bbox[3]) / 2.0) * sy
                 bbox_cam = [bbox[0] * sx, bbox[1] * sy, bbox[2] * sx, bbox[3] * sy]
@@ -290,7 +312,19 @@ def run_3d_fusion_for_mission(
                             hit_p3d = ray.origin + med_d * ray.direction
 
                 if hit_p3d is None:
-                    continue
+                    # Ground plane / depth surface intersection fallback (for Tier 3/4 and missing depth)
+                    z_ground = 0.0
+                    if sparse_points is not None and len(sparse_points) > 0:
+                        z_ground = float(np.percentile(sparse_points[:, 2], 5))
+                    elif mesh is not None and len(mesh.vertices) > 0:
+                        z_ground = float(mesh.bounds_min[2])
+
+                    if abs(ray.direction[2]) > 1e-4:
+                        t_ground = (z_ground - ray.origin[2]) / ray.direction[2]
+                        if t_ground > 0.5:
+                            hit_p3d = ray.origin + t_ground * ray.direction
+                    if hit_p3d is None:
+                        hit_p3d = ray.origin + (20.0 * scale_ratio) * ray.direction
 
                 err_px, proj_uv, zc = compute_reprojection_error(hit_p3d, (cx_cam, cy_cam), intrinsics, pose)
                 if err_px is None or zc is None or zc <= 0:
@@ -370,11 +404,7 @@ def run_3d_fusion_for_mission(
             avg_conf = float(np.mean([obs["confidence"] for obs in valid_hits]))
             evidence_count = len(valid_hits)
 
-            motion_state = "STATIC"
-            if len(valid_hits) >= 2:
-                net_disp = float(np.linalg.norm(pts[-1] - pts[0]))
-                if net_disp > (1.8 * scale_ratio):
-                    motion_state = "MOVING"
+            motion_state = classify_object_motion_state(pts, evidence_count)
 
             if evidence_count >= 2 and avg_conf >= 0.35 and mean_err <= reprojection_threshold_px:
                 association_status = "VALID"

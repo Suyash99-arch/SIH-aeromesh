@@ -224,6 +224,30 @@ function RealPointCloud({ url, onBoundsComputed, pointSize = 0.22 }) {
         const rawGeom = loader.parse(buffer);
         if (!active) return;
 
+        // Cap point cloud at 500,000 points to prevent WebGL context loss on integrated GPUs
+        const MAX_VIEW_POINTS = 500000;
+        const totalPoints = rawGeom.attributes.position?.count || 0;
+        if (totalPoints > MAX_VIEW_POINTS) {
+          const stride = Math.ceil(totalPoints / MAX_VIEW_POINTS);
+          const pos = rawGeom.attributes.position.array;
+          const col = rawGeom.attributes.color?.array;
+          const newCount = Math.floor(totalPoints / stride);
+          const newPos = new Float32Array(newCount * 3);
+          const newCol = col ? new Float32Array(newCount * 3) : null;
+          for (let i = 0, j = 0; i < totalPoints && j < newCount; i += stride, j++) {
+            newPos[j * 3] = pos[i * 3];
+            newPos[j * 3 + 1] = pos[i * 3 + 1];
+            newPos[j * 3 + 2] = pos[i * 3 + 2];
+            if (newCol && col) {
+              newCol[j * 3] = col[i * 3];
+              newCol[j * 3 + 1] = col[i * 3 + 1];
+              newCol[j * 3 + 2] = col[i * 3 + 2];
+            }
+          }
+          rawGeom.setAttribute("position", new THREE.BufferAttribute(newPos, 3));
+          if (newCol) rawGeom.setAttribute("color", new THREE.BufferAttribute(newCol, 3));
+        }
+
         const geom = sanitizeBufferGeometry(rawGeom);
         geom.computeVertexNormals();
         geom.computeBoundingBox();
@@ -1158,20 +1182,35 @@ function Scene({
   // 1. If real mesh exists and hasn't failed, mesh is PRIMARY.
   // 2. Point cloud is optional layer (default false if mesh exists; true if mesh is absent or fails).
   const hasMesh = Boolean(meshUrl) && !meshFailed;
+  const isDenseMode = mode === "dense_cloud" || mode === "dense";
   const showMesh =
     !meshFailed &&
     layers.mesh !== false &&
     hasMesh &&
     mode !== "point cloud" &&
     mode !== "point_cloud" &&
+    !isDenseMode &&
     layers.pointsOnly !== true;
   const showCloud =
     mode === "point_cloud" ||
     mode === "point cloud" ||
+    isDenseMode ||
     layers.pointCloud === true ||
     layers.pointsOnly === true ||
     (meshFailed && Boolean(pointCloudUrl)) ||
     (!hasMesh && layers.pointCloud !== false && Boolean(pointCloudUrl));
+
+  const effectiveCloudUrl = useMemo(() => {
+    if (isDenseMode) {
+      if (mission?.reconstruction?.dense_point_cloud_url) {
+        return resolveAssetUrl(mission.reconstruction.dense_point_cloud_url);
+      }
+      if (pointCloudUrl) {
+        return pointCloudUrl.includes("?") ? `${pointCloudUrl}&type=dense` : `${pointCloudUrl}?type=dense`;
+      }
+    }
+    return pointCloudUrl;
+  }, [isDenseMode, pointCloudUrl, mission]);
 
   const showSemanticObjects =
     layers.semanticObjects !== false && layers.objects !== false;
@@ -1427,9 +1466,9 @@ function Scene({
             />
           )}
 
-          {showCloud && pointCloudUrl && (
+          {showCloud && effectiveCloudUrl && (
             <RealPointCloud
-              url={pointCloudUrl}
+              url={effectiveCloudUrl}
               onBoundsComputed={handleBoundsComputed}
               pointSize={pointSize}
             />
@@ -1495,7 +1534,7 @@ function Scene({
  * permanent context termination, and handles clean disposal on unmount.
  */
 function RendererLifecycleManager({ onContextLost, onContextRestored }) {
-  const { gl, scene } = useThree();
+  const { gl, scene, controls } = useThree();
 
   useEffect(() => {
     const domEl = gl.domElement;
@@ -1527,6 +1566,11 @@ function RendererLifecycleManager({ onContextLost, onContextRestored }) {
 
     return () => {
       detachContextHandlers();
+      try {
+        controls?.dispose?.();
+      } catch {
+        /* ignore */
+      }
       disposeThreeResource(scene);
       try {
         gl.renderLists?.dispose?.();
@@ -1534,8 +1578,14 @@ function RendererLifecycleManager({ onContextLost, onContextRestored }) {
       } catch {
         /* renderer may already be disposed by React Three Fiber */
       }
+      releaseWebGLRenderer(gl);
+      try {
+        domEl.remove?.();
+      } catch {
+        /* ignore */
+      }
     };
-  }, [gl, scene, onContextLost, onContextRestored]);
+  }, [gl, scene, controls, onContextLost, onContextRestored]);
 
   return null;
 }
@@ -1627,14 +1677,25 @@ export default function ReconstructionViewer({
   const [internalLayers, setInternalLayers] = useState({});
   const [selectedCameraId, setSelectedCameraId] = useState(null);
   const [contextUnavailable, setContextUnavailable] = useState(false);
-  const [currentMode, setCurrentMode] = useState(mode || "textured");
+  const hasDenseCloud = Boolean(
+    mission?.reconstruction?.dense_point_count ||
+    mission?.reconstruction?.dense_method ||
+    reconstructionMeta?.dense_point_count ||
+    reconstructionMeta?.dense_method ||
+    reconstructionMeta?.stages?.dense_mvs?.status === "AVAILABLE"
+  );
+  const [currentMode, setCurrentMode] = useState(mode || (hasDenseCloud ? "dense_cloud" : "textured"));
   const [currentTool, setCurrentTool] = useState(activeTool || "orbit");
   const [measurePoints, setMeasurePoints] = useState([]);
   const [pointSize, setPointSize] = useState(0.22);
 
   useEffect(() => {
-    if (mode) setCurrentMode(mode);
-  }, [mode]);
+    if (mode) {
+      setCurrentMode(mode);
+    } else if (hasDenseCloud && (currentMode === "textured" || currentMode === "solid")) {
+      setCurrentMode("dense_cloud");
+    }
+  }, [mode, hasDenseCloud]);
 
   useEffect(() => {
     if (activeTool) setCurrentTool(activeTool);
@@ -1807,8 +1868,24 @@ export default function ReconstructionViewer({
   const scaleStatus =
     reconstructionMeta?.scale?.scale_status ||
     mission?.reconstruction?.scale?.scale_status ||
+    mission?.reconstruction?.scale_mode ||
     mission?.scale_status ||
-    "CALIBRATED (COLMAP)";
+    "RELATIVE_SCALE";
+
+  const tierUsed =
+    reconstructionMeta?.tier_used ||
+    mission?.reconstruction?.tier_used ||
+    null;
+
+  const qualityLabel =
+    reconstructionMeta?.quality_label ||
+    mission?.reconstruction?.quality_label ||
+    (tierUsed === 4 ? "Sparse" : tierUsed === 3 ? "Monocular" : tierUsed ? "Full" : null);
+
+  const scaleModeLabel =
+    scaleStatus === "METRIC_SCALE" || scaleStatus === "METRIC_CALIBRATED" || scaleStatus === "ABSOLUTE_SCALE"
+      ? "Metric"
+      : "LOCAL_ARBITRARY / relative scale";
 
   const poseStatus =
     reconstructionMeta?.pose_status ||
@@ -1899,7 +1976,38 @@ export default function ReconstructionViewer({
             </Suspense>
           </Canvas>
         </WebGLBoundary>
-        {contextUnavailable && <div role="status" className="reconstruction-webgl-error" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", background: "var(--surface, #111827)", color: "var(--text, #e5e7eb)" }}>3D preview paused. Restoring graphics…</div>}
+        {contextUnavailable && <div role="status" className="reconstruction-webgl-error" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", background: "var(--surface, #111827)", color: "var(--text, #e5e7eb)" }}>Reloading 3D view…</div>}
+
+        {/* Tier 4 Honest Warning Banner */}
+        {(tierUsed === 4 || qualityLabel === "Geometric Proxy") && (
+          <div
+            role="alert"
+            style={{
+              position: "absolute",
+              top: "14px",
+              left: "50%",
+              transform: "translateX(-50%)",
+              zIndex: 30,
+              background: "rgba(180, 83, 9, 0.92)",
+              border: "1px solid #f59e0b",
+              borderRadius: "8px",
+              padding: "7px 16px",
+              color: "#fef3c7",
+              fontSize: "12px",
+              fontWeight: 600,
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              boxShadow: "0 4px 20px rgba(0, 0, 0, 0.5)",
+              backdropFilter: "blur(8px)",
+              maxWidth: "90%",
+              pointerEvents: "auto",
+            }}
+          >
+            <span style={{ fontSize: "15px" }}>⚠️</span>
+            <span>3D reconstruction failed for this video; showing camera path and ground reference only</span>
+          </div>
+        )}
 
         {/* Structured State Overlay (Pending, Processing, Failed, No Geometry) */}
         {!hasMesh && !hasPointCloud && (
@@ -2135,6 +2243,11 @@ export default function ReconstructionViewer({
                   { id: "solid", label: language === "hi" ? "सॉलिड" : "Solid" },
                   { id: "wireframe", label: language === "hi" ? "वायरफ्रेम" : "Wireframe" },
                   { id: "point_cloud", label: language === "hi" ? "पॉइंट क्लाउड" : "Point Cloud" },
+                  {
+                    id: "dense_cloud",
+                    label: language === "hi" ? "सघन (डेप्थ-संरेखित)" : "Dense (depth-aligned)",
+                    title: "Dense: learned depth aligned to SfM (estimated, not measured MVS)"
+                  },
                 ].map((m) => (
                   <button
                     key={m.id}
@@ -2142,6 +2255,7 @@ export default function ReconstructionViewer({
                     style={
                       currentMode === m.id ? activeNavBtnStyle : navBtnStyle
                     }
+                    title={m.title}
                   >
                     {m.label}
                   </button>
@@ -2374,6 +2488,11 @@ export default function ReconstructionViewer({
                       .join(", ")}
                     ]
                   </span>
+                  {(tierUsed === 4 || qualityLabel === "Geometric Proxy") && (
+                    <span style={{ color: "#fbbf24", marginLeft: "6px", fontSize: "10px", fontWeight: 700 }}>
+                      (approximate)
+                    </span>
+                  )}
                 </div>
               )}
               <div>
@@ -2467,21 +2586,26 @@ export default function ReconstructionViewer({
             bottom: 0,
             left: 0,
             right: 0,
-            height: "28px",
+            minHeight: "28px",
+            height: "auto",
             background: "rgba(6, 16, 23, 0.94)",
             borderTop: "1px solid rgba(56, 215, 255, 0.15)",
             backdropFilter: "blur(8px)",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            padding: "0 14px",
+            flexWrap: "wrap",
+            gap: "8px",
+            padding: "4px 14px",
             fontSize: "11px",
             color: "#94a3b8",
             zIndex: 9,
-            pointerEvents: "none",
+            pointerEvents: "auto",
+            maxHeight: "80px",
+            overflowY: "auto",
           }}
         >
-          <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+          <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
             <span>{t("reconstruction.registeredCamerasCount")}: <b style={{ color: "#ffffff" }}>{mission?.reconstruction?.registered_cameras ?? reconstructionMeta?.registered_cameras ?? 0} {t("sceneIntelligence.registered", "Registered")}</b></span>
             <span style={{ opacity: 0.35 }}>•</span>
             <span>{t("reconstruction.sparsePointCount")}: <b style={{ color: "#38bdf8" }}>{(mission?.reconstruction?.sparse_point_count ?? reconstructionMeta?.sparse_point_count ?? 0).toLocaleString()}</b></span>
@@ -2490,10 +2614,24 @@ export default function ReconstructionViewer({
             <span style={{ opacity: 0.35 }}>•</span>
             <span>{t("missionCommand.fusedObjects")}: <b style={{ color: "#fbbf24" }}>{semanticObjects?.length || mission?.objects_3d?.length || mission?.spatial_fusion?.total_fused_objects || 0} {t("sceneIntelligence.semanticObjects", "Entities")}</b></span>
             <span style={{ opacity: 0.35 }}>•</span>
+            {qualityLabel && (
+              <>
+                <span>
+                  Quality:{" "}
+                  <b style={{
+                    color: qualityLabel === "Full" ? "#34d399" : qualityLabel === "Sparse" ? "#fbbf24" : "#f97316",
+                    textTransform: "capitalize",
+                  }}>
+                    {qualityLabel}{tierUsed ? ` (Tier ${tierUsed})` : ""}
+                  </b>
+                </span>
+                <span style={{ opacity: 0.35 }}>•</span>
+              </>
+            )}
             <span>
               {t("sceneIntelligence.scaleStatus", "Scale")}:{" "}
-              <b style={{ color: scaleStatus === 'METRIC_SCALE' || scaleStatus === 'METRIC_CALIBRATED' || scaleStatus === 'CALIBRATED' ? '#34d399' : '#fbbf24' }}>
-                {scaleStatus === 'METRIC_SCALE' || scaleStatus === 'METRIC_CALIBRATED' || scaleStatus === 'CALIBRATED' ? t("reconstruction.scaleCalibrated", "METRIC (Calibrated)") : t("reconstruction.scaleUncalibrated", "RELATIVE (Uncalibrated)")}
+              <b style={{ color: scaleStatus === 'METRIC_SCALE' || scaleStatus === 'METRIC_CALIBRATED' || scaleStatus === 'ABSOLUTE_SCALE' ? '#34d399' : '#fbbf24' }}>
+                {scaleModeLabel}
               </b>
             </span>
           </div>

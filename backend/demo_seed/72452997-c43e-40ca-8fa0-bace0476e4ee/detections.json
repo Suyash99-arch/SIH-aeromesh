@@ -1,0 +1,1445 @@
+{
+  "uniqueTracks": 23,
+  "total_detections": 76,
+  "count": 76,
+  "byGroup": {},
+  "byClass": {
+    "van": 74,
+    "pedestrian": 2
+  },
+  "detections_by_class": {
+    "van": 74,
+    "pedestrian": 2
+  },
+  "observations": [
+    {
+      "frame": 0,
+      "trackId": "T0001",
+      "class": "van",
+      "confidence": 0.74169921875,
+      "boundingBox": [
+        608.4734,
+        0.3717,
+        647.9391,
+        25.6121
+      ],
+      "timestamp": 0.0
+    },
+    {
+      "frame": 15,
+      "trackId": "T0001",
+      "class": "van",
+      "confidence": 0.6826171875,
+      "boundingBox": [
+        607.9328,
+        0.0,
+        659.2922,
+        31.4914
+      ],
+      "timestamp": 0.5
+    },
+    {
+      "frame": 30,
+      "trackId": "T0001",
+      "class": "van",
+      "confidence": 0.517578125,
+      "boundingBox": [
+        616.5828,
+        0.0,
+        663.6172,
+        39.9049
+      ],
+      "timestamp": 1.0
+    },
+    {
+      "frame": 90,
+      "trackId": "T0002",
+      "class": "pedestrian",
+      "confidence": 0.441650390625,
+      "boundingBox": [
+        633.3422,
+        20.0707,
+        668.4828,
+        64.4695
+      ],
+      "timestamp": 3.0
+    },
+    {
+      "frame": 135,
+      "trackId": "T0002",
+      "class": "pedestrian",
+      "confidence": 0.43994140625,
+      "boundingBox": [
+        638.2078,
+        47.5074,
+        676.5922,
+        90.2168
+      ],
+      "timestamp": 4.5
+    },
+    {
+      "frame": 210,
+      "trackId": "T0004",
+      "class": "van",
+      "confidence": 0.57373046875,
+      "boundingBox": [
+        657.4,
+        92.582,
+        692.0,
+        122.3164
+      ],
+      "timestamp": 7.0
+    },
+    {
+      "frame": 210,
+      "trackId": "T0005",
+      "class": "van",
+      "confidence": 0.42236328125,
+      "boundingBox": [
+        0.0,
+        639.5648,
+        29.6161,
+        667.9477
+      ],
+      "timestamp": 7.0
+    },
+    {
+      "frame": 225,
+      "trackId": "T0004",
+      "class": "van",
+      "confidence": 0.509765625,
+      "boundingBox": [
+        663.8875,
+        98.9006,
+        692.0,
+        127.351
+      ],
+      "timestamp": 7.5
+    },
+    {
+      "frame": 255,
+      "trackId": "T0006",
+      "class": "van",
+      "confidence": 0.8017578125,
+      "boundingBox": [
+        709.3027,
+        646.0523,
+        786.7473,
+        676.0
+      ],
+      "timestamp": 8.5
+    },
+    {
+      "frame": 255,
+      "trackId": "T0007",
+      "class": "van",
+      "confidence": 0.7646484375,
+      "boundingBox": [
+        1031.718,
+        644.025,
+        1123.8945,
+        676.0
+      ],
+      "timestamp": 8.5
+    },
+    {
+      "frame": 255,
+      "trackId": "T0008",
+      "class": "van",
+      "confidence": 0.67724609375,
+      "boundingBox": [
+        257.6078,
+        651.1883,
+        355.4609,
+        676.0
+      ],
+      "timestamp": 8.5
+    },
+    {
+      "frame": 255,
+      "trackId": "T0009",
+      "class": "van",
+      "confidence": 0.6669921875,
+      "boundingBox": [
+        823.9828,
+        649.2961,
+        902.1031,
+        676.0
+      ],
+      "timestamp": 8.5
+    },
+    {
+      "frame": 255,
+      "trackId": "T0010",
+      "class": "van",
+      "confidence": 0.66552734375,
+      "boundingBox": [
+        933.8648,
+        644.1602,
+        1011.9852,
+        676.0
+      ],
+      "timestamp": 8.5
+    },
+    {
+      "frame": 255,
+      "trackId": "T0011",
+      "class": "van",
+      "confidence": 0.5869140625,
+      "boundingBox": [
+        588.0,
+        650.6477,
+        676.1219,
+        676.0
+      ],
+      "timestamp": 8.5
+    },
+    {
+      "frame": 255,
+      "trackId": "T0012",
+      "class": "van",
+      "confidence": 0.4853515625,
+      "boundingBox": [
+        1144.8438,
+        646.4578,
+        1230.2625,
+        676.0
+      ],
+      "timestamp": 8.5
+    },
+    {
+      "frame": 255,
+      "trackId": "T0013",
+      "class": "van",
+      "confidence": 0.3701171875,
+      "boundingBox": [
+        373.0312,
+        646.0523,
+        454.125,
+        676.0
+      ],
+      "timestamp": 8.5
+    },
+    {
+      "frame": 270,
+      "trackId": "T0011",
+      "class": "van",
+      "confidence": 0.85595703125,
+      "boundingBox": [
+        601.448,
+        635.7805,
+        676.9328,
+        669.5695
+      ],
+      "timestamp": 9.0
+    },
+    {
+      "frame": 270,
+      "trackId": "T0007",
+      "class": "van",
+      "confidence": 0.84619140625,
+      "boundingBox": [
+        1018.743,
+        629.8336,
+        1106.5945,
+        666.8664
+      ],
+      "timestamp": 9.0
+    },
+    {
+      "frame": 270,
+      "trackId": "T0006",
+      "class": "van",
+      "confidence": 0.83984375,
+      "boundingBox": [
+        709.2352,
+        631.5906,
+        785.193,
+        666.7313
+      ],
+      "timestamp": 9.0
+    },
+    {
+      "frame": 270,
+      "trackId": "T0014",
+      "class": "van",
+      "confidence": 0.83544921875,
+      "boundingBox": [
+        65.8211,
+        640.1055,
+        160.2953,
+        673.8945
+      ],
+      "timestamp": 9.0
+    },
+    {
+      "frame": 270,
+      "trackId": "T0009",
+      "class": "van",
+      "confidence": 0.81640625,
+      "boundingBox": [
+        818.5766,
+        637.8078,
+        892.9125,
+        667.5422
+      ],
+      "timestamp": 9.0
+    },
+    {
+      "frame": 270,
+      "trackId": "T0005",
+      "class": "van",
+      "confidence": 0.80419921875,
+      "boundingBox": [
+        0.0338,
+        635.7805,
+        65.1115,
+        668.4883
+      ],
+      "timestamp": 9.0
+    },
+    {
+      "frame": 270,
+      "trackId": "T0015",
+      "class": "van",
+      "confidence": 0.78759765625,
+      "boundingBox": [
+        491.0227,
+        637.5375,
+        572.9274,
+        668.8938
+      ],
+      "timestamp": 9.0
+    },
+    {
+      "frame": 270,
+      "trackId": "T0008",
+      "class": "van",
+      "confidence": 0.75341796875,
+      "boundingBox": [
+        173.7434,
+        637.943,
+        269.5692,
+        670.6508
+      ],
+      "timestamp": 9.0
+    },
+    {
+      "frame": 270,
+      "trackId": "T0013",
+      "class": "van",
+      "confidence": 0.74755859375,
+      "boundingBox": [
+        279.368,
+        638.0781,
+        370.4633,
+        669.975
+      ],
+      "timestamp": 9.0
+    },
+    {
+      "frame": 270,
+      "trackId": "T0010",
+      "class": "van",
+      "confidence": 0.7158203125,
+      "boundingBox": [
+        926.1609,
+        626.725,
+        998.6047,
+        664.5688
+      ],
+      "timestamp": 9.0
+    },
+    {
+      "frame": 270,
+      "trackId": "T0016",
+      "class": "van",
+      "confidence": 0.537109375,
+      "boundingBox": [
+        372.0852,
+        631.05,
+        478.8586,
+        671.0562
+      ],
+      "timestamp": 9.0
+    },
+    {
+      "frame": 285,
+      "trackId": "T0016",
+      "class": "van",
+      "confidence": 0.89111328125,
+      "boundingBox": [
+        308.0211,
+        625.7789,
+        383.9789,
+        656.8648
+      ],
+      "timestamp": 9.5
+    },
+    {
+      "frame": 285,
+      "trackId": "T0011",
+      "class": "van",
+      "confidence": 0.888671875,
+      "boundingBox": [
+        603.9484,
+        625.6438,
+        678.0141,
+        655.9188
+      ],
+      "timestamp": 9.5
+    },
+    {
+      "frame": 285,
+      "trackId": "T0007",
+      "class": "van",
+      "confidence": 0.837890625,
+      "boundingBox": [
+        1006.0383,
+        618.6156,
+        1093.3492,
+        654.8375
+      ],
+      "timestamp": 9.5
+    },
+    {
+      "frame": 285,
+      "trackId": "T0013",
+      "class": "van",
+      "confidence": 0.81982421875,
+      "boundingBox": [
+        193.341,
+        627.1305,
+        286.734,
+        656.5945
+      ],
+      "timestamp": 9.5
+    },
+    {
+      "frame": 285,
+      "trackId": "T0014",
+      "class": "van",
+      "confidence": 0.81787109375,
+      "boundingBox": [
+        95.8258,
+        627.9414,
+        180.1633,
+        656.8648
+      ],
+      "timestamp": 9.5
+    },
+    {
+      "frame": 285,
+      "trackId": "T0009",
+      "class": "van",
+      "confidence": 0.81005859375,
+      "boundingBox": [
+        816.9547,
+        624.157,
+        887.5063,
+        654.1617
+      ],
+      "timestamp": 9.5
+    },
+    {
+      "frame": 285,
+      "trackId": "T0006",
+      "class": "van",
+      "confidence": 0.75537109375,
+      "boundingBox": [
+        709.6406,
+        619.1562,
+        783.9766,
+        654.8375
+      ],
+      "timestamp": 9.5
+    },
+    {
+      "frame": 285,
+      "trackId": "T0015",
+      "class": "van",
+      "confidence": 0.74658203125,
+      "boundingBox": [
+        516.2969,
+        625.1031,
+        578.4688,
+        652.1344
+      ],
+      "timestamp": 9.5
+    },
+    {
+      "frame": 285,
+      "trackId": "T0010",
+      "class": "van",
+      "confidence": 0.71875,
+      "boundingBox": [
+        916.7,
+        614.2906,
+        987.5219,
+        653.7563
+      ],
+      "timestamp": 9.5
+    },
+    {
+      "frame": 285,
+      "trackId": "T0005",
+      "class": "van",
+      "confidence": 0.6962890625,
+      "boundingBox": [
+        13.7184,
+        624.0219,
+        90.7574,
+        652.1344
+      ],
+      "timestamp": 9.5
+    },
+    {
+      "frame": 285,
+      "trackId": "T0017",
+      "class": "van",
+      "confidence": 0.464599609375,
+      "boundingBox": [
+        485.8867,
+        638.2133,
+        567.2508,
+        673.6242
+      ],
+      "timestamp": 9.5
+    },
+    {
+      "frame": 285,
+      "trackId": "T0018",
+      "class": "van",
+      "confidence": 0.45703125,
+      "boundingBox": [
+        386.5469,
+        620.7781,
+        487.6438,
+        656.4594
+      ],
+      "timestamp": 9.5
+    },
+    {
+      "frame": 285,
+      "trackId": "T0012",
+      "class": "van",
+      "confidence": 0.379150390625,
+      "boundingBox": [
+        1125.5164,
+        623.8867,
+        1190.1211,
+        651.1883
+      ],
+      "timestamp": 9.5
+    },
+    {
+      "frame": 300,
+      "trackId": "T0008",
+      "class": "van",
+      "confidence": 0.88818359375,
+      "boundingBox": [
+        122.9584,
+        614.8313,
+        199.5244,
+        644.025
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0010",
+      "class": "van",
+      "confidence": 0.87158203125,
+      "boundingBox": [
+        908.5906,
+        604.5594,
+        976.1688,
+        639.1594
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0011",
+      "class": "van",
+      "confidence": 0.81005859375,
+      "boundingBox": [
+        607.9328,
+        613.8852,
+        678.7547,
+        641.7274
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0018",
+      "class": "van",
+      "confidence": 0.7890625,
+      "boundingBox": [
+        309.9133,
+        613.0742,
+        395.0617,
+        643.6195
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0007",
+      "class": "van",
+      "confidence": 0.78515625,
+      "boundingBox": [
+        898.1836,
+        648.6203,
+        963.3289,
+        676.0
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0016",
+      "class": "van",
+      "confidence": 0.77978515625,
+      "boundingBox": [
+        211.9926,
+        614.1555,
+        301.6012,
+        643.6195
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0017",
+      "class": "van",
+      "confidence": 0.75341796875,
+      "boundingBox": [
+        408.7125,
+        609.425,
+        495.2125,
+        641.8625
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0019",
+      "class": "van",
+      "confidence": 0.75341796875,
+      "boundingBox": [
+        992.5227,
+        607.8031,
+        1073.3461,
+        639.1594
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0006",
+      "class": "van",
+      "confidence": 0.72314453125,
+      "boundingBox": [
+        715.2834,
+        651.0531,
+        782.3885,
+        676.0
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0020",
+      "class": "van",
+      "confidence": 0.72021484375,
+      "boundingBox": [
+        590.1287,
+        646.3227,
+        641.2854,
+        676.0
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0021",
+      "class": "van",
+      "confidence": 0.69091796875,
+      "boundingBox": [
+        708.4918,
+        607.668,
+        778.3676,
+        640.3758
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0009",
+      "class": "van",
+      "confidence": 0.69091796875,
+      "boundingBox": [
+        811.5484,
+        612.1281,
+        877.775,
+        639.7
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0013",
+      "class": "van",
+      "confidence": 0.6845703125,
+      "boundingBox": [
+        269.0961,
+        644.8359,
+        325.5914,
+        676.0
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0022",
+      "class": "van",
+      "confidence": 0.61865234375,
+      "boundingBox": [
+        963.8695,
+        649.7016,
+        1037.1242,
+        676.0
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0023",
+      "class": "van",
+      "confidence": 0.609375,
+      "boundingBox": [
+        828.5781,
+        651.4586,
+        901.0219,
+        676.0
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0014",
+      "class": "van",
+      "confidence": 0.525390625,
+      "boundingBox": [
+        392.7641,
+        649.1609,
+        441.9609,
+        676.0
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0012",
+      "class": "van",
+      "confidence": 0.501953125,
+      "boundingBox": [
+        1087.5375,
+        607.668,
+        1175.6594,
+        640.3758
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0025",
+      "class": "van",
+      "confidence": 0.445556640625,
+      "boundingBox": [
+        773.7723,
+        649.8367,
+        831.484,
+        676.0
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 300,
+      "trackId": "T0015",
+      "class": "van",
+      "confidence": 0.436767578125,
+      "boundingBox": [
+        519.4055,
+        629.1578,
+        600.7695,
+        657.2703
+      ],
+      "timestamp": 10.0
+    },
+    {
+      "frame": 315,
+      "trackId": "T0010",
+      "class": "van",
+      "confidence": 0.890625,
+      "boundingBox": [
+        888.4524,
+        636.5914,
+        964.4102,
+        676.0
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0011",
+      "class": "van",
+      "confidence": 0.86474609375,
+      "boundingBox": [
+        655.2375,
+        641.1867,
+        692.0,
+        676.0
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0015",
+      "class": "van",
+      "confidence": 0.8642578125,
+      "boundingBox": [
+        525.6227,
+        604.4242,
+        572.9274,
+        630.6445
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0006",
+      "class": "van",
+      "confidence": 0.80322265625,
+      "boundingBox": [
+        706.3969,
+        598.207,
+        774.2453,
+        628.2117
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0021",
+      "class": "van",
+      "confidence": 0.7744140625,
+      "boundingBox": [
+        711.2625,
+        637.2672,
+        782.0844,
+        676.0
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0007",
+      "class": "van",
+      "confidence": 0.771484375,
+      "boundingBox": [
+        898.3188,
+        594.1523,
+        962.6531,
+        627.9414
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0009",
+      "class": "van",
+      "confidence": 0.763671875,
+      "boundingBox": [
+        821.55,
+        637.8078,
+        895.075,
+        676.0
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0020",
+      "class": "van",
+      "confidence": 0.74755859375,
+      "boundingBox": [
+        609.825,
+        603.2078,
+        677.9438,
+        629.1578
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0018",
+      "class": "van",
+      "confidence": 0.62451171875,
+      "boundingBox": [
+        282.882,
+        633.0774,
+        344.243,
+        676.0
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0019",
+      "class": "van",
+      "confidence": 0.61865234375,
+      "boundingBox": [
+        981.575,
+        594.4227,
+        1056.7219,
+        628.7523
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0023",
+      "class": "van",
+      "confidence": 0.611328125,
+      "boundingBox": [
+        785.666,
+        600.775,
+        869.3277,
+        631.05
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0016",
+      "class": "van",
+      "confidence": 0.609375,
+      "boundingBox": [
+        222.7375,
+        644.8359,
+        282.4766,
+        675.6516
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0013",
+      "class": "van",
+      "confidence": 0.55224609375,
+      "boundingBox": [
+        227.8734,
+        605.3703,
+        313.2922,
+        631.8609
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0017",
+      "class": "van",
+      "confidence": 0.548828125,
+      "boundingBox": [
+        332.4844,
+        604.4242,
+        404.3875,
+        631.7258
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0025",
+      "class": "van",
+      "confidence": 0.544921875,
+      "boundingBox": [
+        766.6766,
+        636.9969,
+        841.0125,
+        676.0
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0022",
+      "class": "van",
+      "confidence": 0.488525390625,
+      "boundingBox": [
+        951.8406,
+        636.5914,
+        1032.3938,
+        676.0
+      ],
+      "timestamp": 10.5
+    },
+    {
+      "frame": 315,
+      "trackId": "T0014",
+      "class": "van",
+      "confidence": 0.39404296875,
+      "boundingBox": [
+        352.6227,
+        642.8086,
+        407.4961,
+        667.9477
+      ],
+      "timestamp": 10.5
+    }
+  ],
+  "scene_analysis": {
+    "total": 23,
+    "people": 0,
+    "vehicles": 22,
+    "structures": 0,
+    "hazards": 0,
+    "confirmed_objects": 23,
+    "possible_objects": 0,
+    "rejected_objects": 0,
+    "static_objects": 0,
+    "dynamic_objects": 22,
+    "per_object_evidence": [
+      {
+        "track_id": "T0001",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.647,
+        "hits": 3,
+        "persistence": 1.0,
+        "frames_seen": 3,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 0,
+        "last_seen": 30,
+        "confidence_history": [
+          0.647
+        ]
+      },
+      {
+        "track_id": "T0002",
+        "class": "pedestrian",
+        "status": "CONFIRMED",
+        "confidence": 0.441,
+        "hits": 2,
+        "persistence": 1.0,
+        "frames_seen": 2,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 90,
+        "last_seen": 135,
+        "confidence_history": [
+          0.441
+        ]
+      },
+      {
+        "track_id": "T0004",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.542,
+        "hits": 2,
+        "persistence": 1.0,
+        "frames_seen": 2,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 210,
+        "last_seen": 225,
+        "confidence_history": [
+          0.542
+        ]
+      },
+      {
+        "track_id": "T0005",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.641,
+        "hits": 3,
+        "persistence": 1.0,
+        "frames_seen": 3,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 210,
+        "last_seen": 285,
+        "confidence_history": [
+          0.641
+        ]
+      },
+      {
+        "track_id": "T0006",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.785,
+        "hits": 5,
+        "persistence": 1.0,
+        "frames_seen": 5,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 255,
+        "last_seen": 315,
+        "confidence_history": [
+          0.785
+        ]
+      },
+      {
+        "track_id": "T0007",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.801,
+        "hits": 5,
+        "persistence": 1.0,
+        "frames_seen": 5,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 255,
+        "last_seen": 315,
+        "confidence_history": [
+          0.801
+        ]
+      },
+      {
+        "track_id": "T0008",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.773,
+        "hits": 3,
+        "persistence": 1.0,
+        "frames_seen": 3,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 255,
+        "last_seen": 300,
+        "confidence_history": [
+          0.773
+        ]
+      },
+      {
+        "track_id": "T0009",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.75,
+        "hits": 5,
+        "persistence": 1.0,
+        "frames_seen": 5,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 255,
+        "last_seen": 315,
+        "confidence_history": [
+          0.75
+        ]
+      },
+      {
+        "track_id": "T0010",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.772,
+        "hits": 5,
+        "persistence": 1.0,
+        "frames_seen": 5,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 255,
+        "last_seen": 315,
+        "confidence_history": [
+          0.772
+        ]
+      },
+      {
+        "track_id": "T0011",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.801,
+        "hits": 5,
+        "persistence": 1.0,
+        "frames_seen": 5,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 255,
+        "last_seen": 315,
+        "confidence_history": [
+          0.801
+        ]
+      },
+      {
+        "track_id": "T0012",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.455,
+        "hits": 3,
+        "persistence": 1.0,
+        "frames_seen": 3,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 255,
+        "last_seen": 300,
+        "confidence_history": [
+          0.455
+        ]
+      },
+      {
+        "track_id": "T0013",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.635,
+        "hits": 5,
+        "persistence": 1.0,
+        "frames_seen": 5,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 255,
+        "last_seen": 315,
+        "confidence_history": [
+          0.635
+        ]
+      },
+      {
+        "track_id": "T0014",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.643,
+        "hits": 4,
+        "persistence": 1.0,
+        "frames_seen": 4,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 270,
+        "last_seen": 315,
+        "confidence_history": [
+          0.643
+        ]
+      },
+      {
+        "track_id": "T0015",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.709,
+        "hits": 4,
+        "persistence": 1.0,
+        "frames_seen": 4,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 270,
+        "last_seen": 315,
+        "confidence_history": [
+          0.709
+        ]
+      },
+      {
+        "track_id": "T0016",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.704,
+        "hits": 4,
+        "persistence": 1.0,
+        "frames_seen": 4,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 270,
+        "last_seen": 315,
+        "confidence_history": [
+          0.704
+        ]
+      },
+      {
+        "track_id": "T0017",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.589,
+        "hits": 3,
+        "persistence": 1.0,
+        "frames_seen": 3,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 285,
+        "last_seen": 315,
+        "confidence_history": [
+          0.589
+        ]
+      },
+      {
+        "track_id": "T0018",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.624,
+        "hits": 3,
+        "persistence": 1.0,
+        "frames_seen": 3,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 285,
+        "last_seen": 315,
+        "confidence_history": [
+          0.624
+        ]
+      },
+      {
+        "track_id": "T0019",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.686,
+        "hits": 2,
+        "persistence": 1.0,
+        "frames_seen": 2,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 300,
+        "last_seen": 315,
+        "confidence_history": [
+          0.686
+        ]
+      },
+      {
+        "track_id": "T0020",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.734,
+        "hits": 2,
+        "persistence": 1.0,
+        "frames_seen": 2,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 300,
+        "last_seen": 315,
+        "confidence_history": [
+          0.734
+        ]
+      },
+      {
+        "track_id": "T0021",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.733,
+        "hits": 2,
+        "persistence": 1.0,
+        "frames_seen": 2,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 300,
+        "last_seen": 315,
+        "confidence_history": [
+          0.733
+        ]
+      },
+      {
+        "track_id": "T0022",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.554,
+        "hits": 2,
+        "persistence": 1.0,
+        "frames_seen": 2,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 300,
+        "last_seen": 315,
+        "confidence_history": [
+          0.554
+        ]
+      },
+      {
+        "track_id": "T0023",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.61,
+        "hits": 2,
+        "persistence": 1.0,
+        "frames_seen": 2,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 300,
+        "last_seen": 315,
+        "confidence_history": [
+          0.61
+        ]
+      },
+      {
+        "track_id": "T0025",
+        "class": "van",
+        "status": "CONFIRMED",
+        "confidence": 0.495,
+        "hits": 2,
+        "persistence": 1.0,
+        "frames_seen": 2,
+        "class_consistent": true,
+        "segmentation_verified": false,
+        "segmentation_status": "UNAVAILABLE",
+        "source": "TRACKING_DERIVED",
+        "first_seen": 300,
+        "last_seen": 315,
+        "confidence_history": [
+          0.495
+        ]
+      }
+    ],
+    "status": "PARTIAL",
+    "source": "INFERENCE_DERIVED",
+    "confidence": 0.658
+  },
+  "filter_stats": {
+    "raw_boxes": 142,
+    "dropped_confidence": 0,
+    "dropped_box_size": 48,
+    "dropped_aspect_ratio": 0,
+    "dropped_short_tracks": 6,
+    "dropped_class_filter": 0,
+    "kept_detections": 76,
+    "kept_tracks": 23
+  }
+}

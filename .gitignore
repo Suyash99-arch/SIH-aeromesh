@@ -40,20 +40,26 @@ data/users.json
 
 # Data directory and artifacts
 data/
+data/missions/
+data/objects/
 backend/data/
 input/
 datasets/
 SinglePass3D/
 samples/
 
-# Database files
+# Database and COLMAP database files
 *.db
+*.db-wal
+*.db-shm
+database.db
 *.sqlite
 *.sqlite3
 
 # 3D Pointclouds and Meshes
 *.ply
 *.obj
+!backend/demo_seed/**/*.ply
 
 # Partial and archive files
 *.part
@@ -63,18 +69,24 @@ samples/
 
 # Video files (all video assets strictly ignored, never bundled)
 *.mp4
+!backend/demo_seed/**/*.mp4
 *.mov
 *.avi
 *.mkv
+*.webm
+*.flv
 
 # Logs
 *.log
+dev-log.txt
 
-# IDE
+# IDE and agent metadata
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
 .idea/
+.agents/
+.codex/
 
 # Generated output
 output/
@@ -87,6 +99,8 @@ output/
 *.ckpt
 *.safetensors
 .hf_cache/
+backend/models/
+kernel.errors.txt
 
 # OS
 Thumbs.db
@@ -100,8 +114,14 @@ run_final.json
 pip_versions.txt
 *.png
 *.jpg
+!docs/screenshots/*.png
 !docs/screenshots/**/*.png
 !docs/screenshots/**/*.jpg
+docs/screenshots/redesign-*
+docs/screenshots/review-*
+docs/screenshots/local-mission-*
+docs/screenshots/rehearsal-*
+docs/screenshots/mission-command-*
 !frontend/public/**/*.png
 !frontend/public/**/*.jpg
 !frontend/src/**/*.png

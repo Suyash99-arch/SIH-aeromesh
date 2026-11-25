@@ -50,14 +50,26 @@ export function formatApiError(err) {
   // 3. Check for message, error, reason fields on err or err.response?.data
   const errorObj = err.response?.data || err.data || err;
   if (typeof errorObj === "object" && errorObj !== null) {
+    const diagParts = [];
+    if (typeof errorObj.error_type === "string" && errorObj.error_type.trim()) {
+      diagParts.push(`type: ${errorObj.error_type.trim()}`);
+    }
+    if (typeof errorObj.stage === "string" && errorObj.stage.trim()) {
+      diagParts.push(`stage: ${errorObj.stage.trim()}`);
+    }
+    if (typeof errorObj.request_id === "string" && errorObj.request_id.trim()) {
+      diagParts.push(`request_id: ${errorObj.request_id.trim()}`);
+    }
+    const diagSuffix = diagParts.length > 0 ? ` (${diagParts.join(", ")})` : "";
+
     if (typeof errorObj.message === "string" && errorObj.message.trim() && !errorObj.message.includes("[object Object]")) {
-      return errorObj.message.trim();
+      return `${errorObj.message.trim()}${diagSuffix}`;
     }
     if (typeof errorObj.error === "string" && errorObj.error.trim() && !errorObj.error.includes("[object Object]")) {
-      return errorObj.error.trim();
+      return `${errorObj.error.trim()}${diagSuffix}`;
     }
     if (typeof errorObj.reason === "string" && errorObj.reason.trim() && !errorObj.reason.includes("[object Object]")) {
-      return errorObj.reason.trim();
+      return `${errorObj.reason.trim()}${diagSuffix}`;
     }
   }
 

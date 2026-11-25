@@ -20,10 +20,12 @@ data/objects/*
 backend/models/*.pt
 backend/models/*.tmp*
 *.mp4
+!backend/demo_seed/**/*.mp4
 *.avi
 *.mov
 *.mkv
 *.ply
+!backend/demo_seed/**/*.ply
 *.db
 *.sqlite
 *.sqlite3

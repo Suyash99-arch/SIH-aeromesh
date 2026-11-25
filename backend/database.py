@@ -107,20 +107,38 @@ def validate_production_database_url(url: str | None) -> tuple[bool, str]:
 def get_database_url() -> str | None:
     raw = os.getenv("DATABASE_URL", "").strip()
     if not raw:
-        if os.getenv("ENVIRONMENT", "development").lower() != "production":
-            data_dir = Path(__file__).resolve().parent.parent / "data"
-            data_dir.mkdir(parents=True, exist_ok=True)
-            db_file = data_dir / "aeromesh.db"
-            return f"sqlite:///{db_file.as_posix()}"
-        return None
+        env_data_dir = os.getenv("AEROMESH_DATA_DIR", "").strip()
+        data_dir = Path(env_data_dir) if env_data_dir else (Path(__file__).resolve().parent.parent / "data")
+        data_dir.mkdir(parents=True, exist_ok=True)
+        db_file = data_dir / "aeromesh.db"
+        return f"sqlite:///{db_file.as_posix()}"
     return normalize_database_url(raw)
+
+
+def _postgres_connect_args(url: str) -> dict:
+    if not url.startswith("postgresql+psycopg://"):
+        return {}
+    try:
+        from urllib.parse import parse_qsl, urlsplit
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+        query_params = dict(parse_qsl(parts.query, keep_blank_values=True))
+        if "sslmode" not in query_params and host not in ("", "localhost", "127.0.0.1", "::1", "postgres"):
+            return {"sslmode": "require"}
+    except Exception:
+        pass
+    return {}
 
 
 def create_database_engine(database_url: str | None = None):
     url = normalize_database_url(database_url) if database_url else get_database_url()
     if not url:
         return None
-    connect_args = {"check_same_thread": False, "timeout": 30.0} if url.startswith("sqlite") else {}
+    connect_args = (
+        {"check_same_thread": False, "timeout": 30.0}
+        if url.startswith("sqlite")
+        else _postgres_connect_args(url)
+    )
     engine = create_engine(url, future=True, pool_pre_ping=True, connect_args=connect_args)
     if url.startswith("sqlite"):
         from sqlalchemy import event
@@ -204,6 +222,9 @@ def run_database_migrations(database_url: str | None = None) -> bool:
             raise RuntimeError("Could not create a database engine for Alembic")
 
         alembic_cfg = Config(str(alembic_cfg_path))
+        # Ensure script_location is resolved to the absolute path so migrations
+        # work regardless of the process's current working directory.
+        alembic_cfg.set_main_option("script_location", str(root_dir / "backend" / "alembic"))
         # ConfigParser treats '%' as interpolation syntax; doubling it here
         # preserves percent-encoded URL credentials without exposing them.
         alembic_cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
@@ -220,7 +241,11 @@ def run_database_migrations(database_url: str | None = None) -> bool:
             logger.info("No Alembic version or application tables found; creating fresh schema (dialect: %s)", dialect)
             with engine.begin() as connection:
                 if dialect.startswith("postgresql") and os.getenv("AEROMESH_POSTGIS", "1").strip().lower() not in ("0", "false", "off", "no"):
-                    connection.execute(text("CREATE EXTENSION IF NOT EXISTS postgis"))
+                    try:
+                        with connection.begin_nested():
+                            connection.execute(text("CREATE EXTENSION IF NOT EXISTS postgis"))
+                    except Exception as exc:
+                        logger.warning("PostGIS extension not enabled (continuing without PostGIS): %s", exc)
                 ModelBase.metadata.create_all(connection)
             command.stamp(alembic_cfg, "head")
             logger.info("Fresh schema created and stamped at Alembic head")

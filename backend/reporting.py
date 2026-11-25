@@ -137,7 +137,28 @@ def build_mission_report(mission_id: str, mission_data: Any = None) -> dict[str,
 
     detection_info["total_detections"] = can_det.get("total_detections", detection_info.get("total_detections", 0))
     detection_info["detections_by_class"] = can_det.get("detections_by_class", detection_info.get("detections_by_class", {}))
-    detection_info.setdefault("confidence_stats", can_det.get("confidence_stats", {"min": 0.0, "max": 0.0, "mean": 0.0}))
+    # Robust confidence stats from real observations
+    observations = detection_info.get("observations") or can_det.get("observations") or []
+    if not observations and mission_dir:
+        det_path = mission_dir / "detections.json"
+        if det_path.exists():
+            try:
+                import json as _j
+                with open(det_path, "r", encoding="utf-8") as df:
+                    det_data = _j.load(df)
+                    observations = det_data.get("observations", [])
+            except Exception:
+                pass
+    confs = [float(o["confidence"]) for o in observations if isinstance(o, dict) and o.get("confidence") is not None]
+    if confs:
+        conf_stats = {
+            "mean": round(float(sum(confs) / len(confs)), 3),
+            "min": round(float(min(confs)), 3),
+            "max": round(float(max(confs)), 3),
+        }
+    else:
+        conf_stats = can_det.get("confidence_stats") or {"min": 0.0, "max": 0.0, "mean": 0.0}
+    detection_info["confidence_stats"] = conf_stats
     detection_info.setdefault("model", can_det.get("model", "aeromesh_yolo"))
     detection_info.setdefault("model_version", "aeromesh-visdrone")
 
@@ -400,11 +421,21 @@ def build_mission_report(mission_id: str, mission_data: Any = None) -> dict[str,
     # ----------------------------------------------------
     # SCIENTIFIC LIMITATIONS
     # ----------------------------------------------------
+    has_dense_geo = bool(
+        rec_info.get("dense_reconstruction_status") == "AVAILABLE"
+        or int(rec_info.get("dense_point_count") or 0) > 0
+        or (data.get("reconstruction") or {}).get("dense_method") == "monocular_depth_aligned_to_sfm"
+    )
+    dense_disclosure = (
+        "DENSE_ESTIMATED: Dense: learned depth aligned to SfM (estimated, not measured MVS); relative scale."
+        if has_dense_geo
+        else "DENSE_MVS_UNAVAILABLE: Dense stereo reconstruction requires CUDA or HIP hardware. Sparse SfM is preserved as authoritative geometry without synthetic point fabrication."
+    )
     limitations = [
         "LOCAL_ARBITRARY: Reconstruction coordinates are arbitrary relative units, not true meters or GPS coordinates.",
         "RELATIVE_SCALE: Monocular video SfM is scale-ambiguous; metric distances are strictly valid only where verified ground scale calibration is applied.",
         "UNREFERENCED: Scene is unreferenced against EPSG/WGS84. GeoJSON geographic coordinates (latitude/longitude) are unavailable.",
-        "DENSE_MVS_UNAVAILABLE: Dense stereo reconstruction requires CUDA or HIP hardware. Sparse SfM is preserved as authoritative geometry without synthetic point fabrication.",
+        dense_disclosure,
         "UNOBSERVED_SURFACES: Unobserved, occluded, or low-parallax areas are preserved as unobserved rather than interpolated as synthetic geometry.",
     ]
 
@@ -950,6 +981,49 @@ def generate_mission_pdf(report: dict[str, Any], output: str | Path | BinaryIO) 
             ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
         ]))
         story.append(obj_tbl)
+    story.append(Spacer(1, 8))
+
+    # Entry / Exit Events Table (Section C6)
+    from backend.entry_exit import compute_mission_entry_exit
+    m_id = str(report.get("missionId") or report.get("id") or report.get("mission_id") or "")
+    ee_data = compute_mission_entry_exit(m_id)
+    ee_events = ee_data.get("events", [])
+    
+    story.append(Paragraph("<b>Boundary Crossings (Entry / Exit Events)</b>", h1_style))
+    story.append(Spacer(1, 4))
+    if not ee_events:
+        story.append(Paragraph("<i>0 - no tracked object crossed the view boundary in this clip (honest border-crossing definition).</i>", body_style))
+    else:
+        ee_rows = [
+            [
+                Paragraph("<b>Type</b>", table_header),
+                Paragraph("<b>Track ID</b>", table_header),
+                Paragraph("<b>Class</b>", table_header),
+                Paragraph("<b>Frame</b>", table_header),
+                Paragraph("<b>Time (s)</b>", table_header),
+                Paragraph("<b>3D Position (m)</b>", table_header),
+            ]
+        ]
+        for ev in ee_events[:8]:
+            pos = ev.get("position_3d")
+            pos_str = f"[{pos[0]:.2f}, {pos[1]:.2f}, {pos[2]:.2f}]" if pos else "Scene Plane"
+            ev_type = str(ev.get("type", "")).upper()
+            ee_rows.append([
+                Paragraph(f"<font color='{'#22c55e' if ev_type == 'ENTRY' else '#ef4444'}'><b>{ev_type}</b></font>", table_text),
+                Paragraph(str(ev.get("track_id")), table_text),
+                Paragraph(str(ev.get("class", "object")), table_text),
+                Paragraph(str(ev.get("frame_idx")), table_text),
+                Paragraph(f"{float(ev.get('time_s', 0.0)):.2f}s", table_text),
+                Paragraph(pos_str, table_text),
+            ])
+        ee_tbl = Table(ee_rows, colWidths=[0.9 * inch, 0.9 * inch, 1.0 * inch, 0.8 * inch, 1.0 * inch, 2.4 * inch])
+        ee_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), c_primary),
+            ("GRID", (0, 0), (-1, -1), 0.5, c_border),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+        story.append(ee_tbl)
     story.append(Spacer(1, 8))
 
     # SECTION 5: GEOMETRIC MEASUREMENTS & SCALE

@@ -18,8 +18,8 @@ class MissionRepository:
 
     def create(self, data: dict[str, Any]) -> dict[str, Any]:
         mission = Mission(
-            id=data["id"],
-            name=data["name"],
+            id=data.get("id", ""),
+            name=data.get("name") or data.get("id") or "Mission",
             mission_type=data.get("type"),
             location=data.get("location"),
             operator=data.get("operator"),
@@ -66,11 +66,13 @@ class MissionRepository:
                         Mission.organization_name == org,
                         Mission.owner_id == uid,
                         Mission.created_by == email,
+                        Mission.created_by == "demo_public",
                     ))
                 elif uid or email:
                     query = query.where(or_(
                         Mission.owner_id == uid,
                         Mission.created_by == email,
+                        Mission.created_by == "demo_public",
                     ))
         missions = self.session.scalars(query).all()
         return [_payload(mission) for mission in missions]
@@ -163,6 +165,19 @@ def _payload(mission: Mission) -> dict[str, Any]:
     payload.setdefault("type", mission.mission_type)
     payload.setdefault("location", mission.location)
     payload.setdefault("operator", mission.operator)
-    payload.setdefault("createdAt", mission.created_at.isoformat())
+    payload.setdefault("createdAt", mission.created_at.isoformat() if mission.created_at else datetime.utcnow().isoformat())
     payload.setdefault("status", mission.status)
+    m_id = mission.id
+
+    assets = dict(payload.get("assets") or {})
+    v_dict = payload.get("video")
+    if not assets.get("video") and isinstance(v_dict, dict) and v_dict.get("url"):
+        assets["video"] = v_dict["url"]
+    elif not assets.get("video") and v_dict:
+        assets["video"] = f"/api/v1/missions/{m_id}/video"
+    if not assets.get("pointCloud"):
+        assets["pointCloud"] = f"/api/v1/missions/{m_id}/reconstruction/pointcloud"
+    if not assets.get("mesh"):
+        assets["mesh"] = f"/api/v1/missions/{m_id}/reconstruction/mesh"
+    payload["assets"] = assets
     return payload

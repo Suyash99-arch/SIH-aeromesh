@@ -20,7 +20,7 @@ try:
     import psutil
 except ImportError:  # pragma: no cover - exercised in clean environments without psutil
     psutil = None
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -215,8 +215,8 @@ def detect_entry_exit_points(*args, **kwargs):
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("AEROMESH_DATA_DIR", str(BASE_DIR / "data"))).resolve()
 MISSIONS_DIR = DATA_DIR / "missions"
-MAX_UPLOAD_SIZE_BYTES = max(1, int(os.getenv("MAX_UPLOAD_SIZE_BYTES", str(200 * 1024 * 1024))))
-MAX_STORAGE_BYTES = max(1, int(os.getenv("MAX_STORAGE_BYTES", str(1024 * 1024 * 1024))))
+MAX_UPLOAD_SIZE_BYTES = max(1, int(os.getenv("MAX_UPLOAD_SIZE_BYTES", str(500 * 1024 * 1024))))
+MAX_STORAGE_BYTES = max(1, int(os.getenv("MAX_STORAGE_BYTES", str(50 * 1024 * 1024 * 1024))))
 DIRECT_UPLOAD_LIMIT_BYTES = 4 * 1024 * 1024
 MAX_VIDEO_DURATION_SECONDS = min(180.0, max(1.0, float(os.getenv("MAX_VIDEO_DURATION_SECONDS", "180"))))
 
@@ -234,7 +234,7 @@ _CREDENTIAL_TEXT_PATTERNS = (
 def _redact_log_text(value: str) -> str:
     redacted = value
     for key, secret in os.environ.items():
-        if secret and len(secret) >= 4 and _REDACT_ENV_SECRET_KEYS.search(key) and not key.endswith(("_DAYS", "_MINUTES", "_HOURS", "_SECONDS")):
+        if secret and _REDACT_ENV_SECRET_KEYS.search(key):
             redacted = redacted.replace(secret, "[REDACTED]")
     for pattern in _CREDENTIAL_TEXT_PATTERNS:
         if pattern.pattern.startswith("\\beyJ"):
@@ -300,7 +300,7 @@ is_production = is_production_mode()
 database_migration_error_summary: Optional[str] = None
 
 raw_db_url = os.getenv("DATABASE_URL", "").strip()
-if is_production:
+if is_production and raw_db_url and not raw_db_url.lower().startswith("sqlite"):
     is_valid, error_msg = validate_production_database_url(raw_db_url)
     if not is_valid:
         logger.critical("PRODUCTION STARTUP HALTED: %s", error_msg)
@@ -319,10 +319,6 @@ if configured_engine is not None:
             logger.info("Database storage and migrations successfully initialized")
         else:
             logger.error("Database connection check failed after Alembic completed; API will continue with database unavailable")
-else:
-    if is_production:
-        logger.critical("PRODUCTION STARTUP HALTED: DATABASE_URL is missing. Production requires a PostgreSQL database (e.g. Render Postgres).")
-        raise RuntimeError("PRODUCTION STARTUP HALTED: DATABASE_URL is missing. Production requires a PostgreSQL database (e.g. Render Postgres).")
 
 # Alembic's logging.config.fileConfig runs during import-time migrations and
 # otherwise disables existing loggers, lowers root to WARN, and switches it to
@@ -651,11 +647,11 @@ def _load_detection_model(use_aeromesh: bool = True):
     """
     Load the detection model with fallback logic.
     
-    Tries to load aeromesh_yolo.pt (fine-tuned on VisDrone dataset).
-    Falls back to yolo11n.pt (COCO-pretrained) if aeromesh file is missing.
+    Prefers OpenVINO FP32 exported model for high-throughput CPU batched inference.
+    Falls back to .pt PyTorch weights if OpenVINO is unavailable or export fails.
     
     Args:
-        use_aeromesh: If True, prefer aeromesh model; if False, use yolo11n
+        use_aeromesh: If True, prefer aeromesh model; if False, use yolo11 canonical
         
     Returns:
         Tuple of (model, model_name, is_aeromesh_loaded)
@@ -664,14 +660,42 @@ def _load_detection_model(use_aeromesh: bool = True):
     
     configured_path = os.getenv("YOLO_MODEL_PATH", "").strip()
     backend_models_dir = Path(__file__).resolve().parent / "models"
+    disable_openvino = os.getenv("DISABLE_OPENVINO", "0").lower() in ("1", "true", "yes")
+
+    aeromesh_openvino_candidates = [
+        backend_models_dir / "aeromesh_yolo_openvino_model",
+        BASE_DIR / "backend" / "models" / "aeromesh_yolo_openvino_model",
+    ]
     aeromesh_candidates = [
         backend_models_dir / "aeromesh_yolo.pt",
         BASE_DIR / "backend" / "models" / "aeromesh_yolo.pt",
     ]
     if use_aeromesh:
+        if not disable_openvino:
+            for ov_cand in aeromesh_openvino_candidates:
+                if ov_cand.is_dir() and (ov_cand / "aeromesh_yolo.xml").is_file():
+                    try:
+                        model = YOLO(str(ov_cand))
+                        logger.info("Loaded aeromesh OpenVINO FP32 model from %s", ov_cand)
+                        return model, "aeromesh_yolo_openvino", True
+                    except Exception as exc:
+                        logger.warning("Failed to load aeromesh OpenVINO model at %s: %s", ov_cand, exc)
+
         for aero_cand in aeromesh_candidates:
             if aero_cand.is_file():
                 try:
+                    # Attempt export to OpenVINO FP32 if not already done
+                    if not disable_openvino:
+                        try:
+                            pt_model = YOLO(str(aero_cand))
+                            logger.info("Exporting %s to OpenVINO FP32 (dynamic=True, half=False)...", aero_cand)
+                            ov_path = pt_model.export(format="openvino", dynamic=True, half=False)
+                            ov_model = YOLO(str(ov_path))
+                            logger.info("Successfully exported and loaded OpenVINO FP32 model: %s", ov_path)
+                            return ov_model, "aeromesh_yolo_openvino", True
+                        except Exception as export_exc:
+                            logger.warning("OpenVINO FP32 export failed; falling back to PyTorch .pt: %s", export_exc)
+
                     model = YOLO(str(aero_cand))
                     logger.info("Loaded aeromesh_yolo.pt from %s (VisDrone fine-tuned model)", aero_cand)
                     return model, "aeromesh_yolo", True
@@ -808,6 +832,8 @@ class MissionData:
                         time.sleep(0.005)
     
     def save(self, *, failure_stage: str = "db_update"):
+        if "id" not in self.data:
+            self.data["id"] = self.mission_id
         database_engine = get_configured_engine()
         if database_engine is not None:
             try:
@@ -1183,7 +1209,33 @@ def log_process_memory(event: str) -> None:
     logger.warning("Process memory event=%s rss_mb=%.1f", event, rss_mb)
 
 
-def _local_storage_usage_bytes() -> int:
+_storage_usage_cache: Dict[str, Any] = {"ts": 0.0, "bytes": 0}
+
+
+def _scan_dir_bytes(root: Path) -> int:
+    total = 0
+    stack = [str(root)]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
+
+
+def _local_storage_usage_bytes(force_refresh: bool = False) -> int:
+    now = time.monotonic()
+    if not force_refresh and (now - _storage_usage_cache["ts"]) < 5.0:
+        return int(_storage_usage_cache["bytes"])
     roots = [DATA_DIR]
     is_s3 = os.getenv("STORAGE_BACKEND", "").strip().lower() == "s3" or bool(os.getenv("S3_BUCKET"))
     if not is_s3:
@@ -1202,12 +1254,9 @@ def _local_storage_usage_bytes() -> int:
         if resolved_root in seen:
             continue
         seen.add(resolved_root)
-        for path in resolved_root.rglob("*"):
-            if path.is_file():
-                try:
-                    total += path.stat().st_size
-                except OSError:
-                    continue
+        total += _scan_dir_bytes(resolved_root)
+    _storage_usage_cache["ts"] = now
+    _storage_usage_cache["bytes"] = total
     return total
 
 
@@ -1239,6 +1288,19 @@ def get_git_commit() -> str:
     commit = os.getenv("RENDER_GIT_COMMIT") or os.getenv("GIT_COMMIT")
     if commit:
         return commit[:8]
+    try:
+        import subprocess
+        out = subprocess.check_output(
+            ["git", "rev-parse", "--short=8", "HEAD"],
+            cwd=str(Path(__file__).resolve().parent.parent),
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        )
+        resolved = out.decode("utf-8", errors="ignore").strip()
+        if resolved:
+            return resolved[:8]
+    except Exception:
+        pass
     return "unknown"
 
 _detected_compute_device = None
@@ -1377,8 +1439,12 @@ def print_startup_summary(dev: Dict[str, Any], env_info: Dict[str, Any]):
     logger.info("Startup summary initialized: mode=%s, db=%s, storage=%s, pipeline=%s", mode, db_type, storage_type, pipeline_on)
 
 
+_seeded_demo_missions: List[str] = []
+
+
 @app.on_event("startup")
 async def startup_hardware_detection():
+    global _seeded_demo_missions
     log_process_memory("startup")
     try:
         removed_uploads = prune_stale_uploads(DATA_DIR)
@@ -1387,21 +1453,24 @@ async def startup_hardware_detection():
     except OSError:
         logger.exception("Unable to clean stale partial upload sessions")
 
-    # 1. Production Mode Check: Strictly enforce PostgreSQL
+    # 1. Production Mode Check: Validate DATABASE_URL only if explicitly provided as non-SQLite
     if is_production_mode():
         raw_url = os.getenv("DATABASE_URL", "").strip()
-        is_valid, err_msg = validate_production_database_url(raw_url)
-        if not is_valid:
-            logger.critical("PRODUCTION STARTUP HALTED: %s", err_msg)
-            raise RuntimeError(f"PRODUCTION STARTUP HALTED: {err_msg}")
+        if raw_url and not raw_url.lower().startswith("sqlite"):
+            is_valid, err_msg = validate_production_database_url(raw_url)
+            if not is_valid:
+                logger.critical("PRODUCTION STARTUP HALTED: %s", err_msg)
+                raise RuntimeError(f"PRODUCTION STARTUP HALTED: {err_msg}")
         engine = get_configured_engine()
         if engine is None or not check_database(engine):
             if database_migration_error_summary:
-                logger.warning("PostgreSQL is unavailable after a migration failure; continuing in degraded mode")
-            else:
+                logger.warning("Database is unavailable after a migration failure; continuing in degraded mode")
+            elif raw_url and "postgres" in raw_url.lower():
                 masked = mask_database_url(raw_url)
                 logger.critical("PRODUCTION STARTUP HALTED: Active PostgreSQL connection required at %s.", masked)
                 raise RuntimeError(f"PRODUCTION STARTUP HALTED: Active PostgreSQL connection required at {masked}.")
+            else:
+                logger.warning("Database connection check failed at startup; continuing with local storage")
 
     # Keep lightweight profiles free of ML imports and model downloads at startup.
     if is_lightweight_profile():
@@ -1422,6 +1491,13 @@ async def startup_hardware_detection():
     # 3. Print Clean Startup Summary
     print_startup_summary(dev, env_info)
     log_process_memory("startup_complete")
+
+    # 3b. Seed bundled demo missions when DEMO_SEED=true
+    try:
+        from backend.demo_seed_loader import seed_demo_missions_if_enabled
+        _seeded_demo_missions = seed_demo_missions_if_enabled(MISSIONS_DIR, DATA_DIR / "objects")
+    except Exception as seed_exc:
+        logger.warning("Demo seed loader encountered an error: %s", seed_exc)
 
     # 4. Orphaned Job Recovery: Convert stuck PROCESSING / QUEUED missions to INTERRUPTED
     try:
@@ -1586,16 +1662,15 @@ async def estimate_system_eta(
 async def health():
     database_engine = get_configured_engine()
     db_url = (get_database_url() or "").lower()
+    db_dialect = "postgres" if "postgres" in db_url else ("sqlite" if "sqlite" in db_url else "unknown")
     if database_migration_error_summary:
         db_status = "migration_failed"
     elif database_engine is None:
         db_status = "json_fallback"
-    elif "postgres" in db_url:
-        db_status = "postgres_configured"
-    elif "sqlite" in db_url:
-        db_status = "sqlite_configured"
+    elif not check_database(database_engine):
+        db_status = "db_unreachable"
     else:
-        db_status = "database_configured"
+        db_status = "ok"
 
     s3_configured = os.getenv("STORAGE_BACKEND", "").strip().lower() == "s3" or bool(os.getenv("S3_BUCKET"))
     storage_status = "s3" if s3_configured else "local_ephemeral"
@@ -1618,11 +1693,15 @@ async def health():
     mounted_prefixes = sorted(list(prefixes))
 
     return {
-        "status": "healthy",
+        "status": "healthy" if db_status not in ("migration_failed", "db_unreachable") else "degraded",
         "ok": True,
         "version": fastapi_app.version,
         "git_commit": git_commit,
         "db": db_status,
+        "db_dialect": db_dialect,
+        **({"db_error": database_migration_error_summary} if database_migration_error_summary else {}),
+        "demo_missions": len(_seeded_demo_missions),
+        "demo_mission_ids": _seeded_demo_missions,
         "storage": storage_status,
         "pipeline_enabled": pipeline_on,
         "pipeline_mode": pipeline_mode,
@@ -1646,7 +1725,7 @@ async def api_config():
     return {
         "max_upload_size_bytes": MAX_UPLOAD_SIZE_BYTES,
         "max_upload_size_mb": round(MAX_UPLOAD_SIZE_BYTES / (1024 * 1024), 1),
-        "allowed_video_extensions": [".mp4", ".mov", ".avi"],
+        "allowed_video_extensions": [".mp4", ".mov", ".avi", ".mkv", ".webm"],
         "direct_upload_limit_bytes": DIRECT_UPLOAD_LIMIT_BYTES,
         "chunk_size_bytes": CHUNK_SIZE_BYTES,
         "storage_backend": "s3" if s3_configured else "local_ephemeral",
@@ -2129,6 +2208,13 @@ async def login(credentials: LoginRequest, response: Response):
             user = user_candidate
 
     if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if credentials.portal_type and credentials.portal_type.strip().upper() != user.portal_type.upper():
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -2657,6 +2743,13 @@ async def get_mission(mission_id: str, current_user: Optional[UserRecord] = Depe
         assets["video"] = video_dict["url"]
     elif not assets.get("video"):
         assets["video"] = f"/api/v1/missions/{m_id}/video"
+
+    # Normalize non-streaming storage URL to ranged video streaming endpoint
+    if assets.get("video") and ("/api/storage/" in assets["video"] or "/storage/" in assets["video"]):
+        assets["video"] = f"/api/v1/missions/{m_id}/video"
+
+    if not assets.get("video_proxy"):
+        assets["video_proxy"] = f"/api/v1/missions/{m_id}/video/proxy"
     
     recon_meta = get_reconstruction_metadata(m_id)
     if recon_meta:
@@ -2966,9 +3059,9 @@ async def list_missions(
                 if not assets.get("video") and isinstance(v_dict, dict) and v_dict.get("url"):
                     assets["video"] = v_dict["url"]
                 if not assets.get("pointCloud"):
-                    assets["pointCloud"] = f"/api/missions/{m_id}/reconstruction/pointcloud"
+                    assets["pointCloud"] = f"/api/v1/missions/{m_id}/reconstruction/pointcloud"
                 if not assets.get("mesh"):
-                    assets["mesh"] = f"/api/missions/{m_id}/reconstruction/mesh"
+                    assets["mesh"] = f"/api/v1/missions/{m_id}/reconstruction/mesh"
 
                 summary_m = {
                     "id": m_id,
@@ -3496,8 +3589,8 @@ async def upload_video_chunk(
     if ".." in filename or "/" in filename or "\\" in filename:
         raise HTTPException(status_code=400, detail="Dangerous path traversal characters detected")
     safe_name = sanitize_filename(filename)
-    if Path(safe_name).suffix.lower() not in {".mp4", ".mov", ".avi"}:
-        raise HTTPException(status_code=400, detail="Only MP4, MOV, and AVI video files are supported")
+    if Path(safe_name).suffix.lower() not in {".mp4", ".mov", ".avi", ".mkv", ".webm"}:
+        raise HTTPException(status_code=400, detail="Only MP4, MOV, AVI, MKV, and WebM video files are supported")
     if chunk_index >= total_chunks:
         raise HTTPException(status_code=400, detail="chunk_index must be less than total_chunks")
     if total_chunks > (MAX_UPLOAD_SIZE_BYTES + CHUNK_SIZE_BYTES - 1) // CHUNK_SIZE_BYTES:
@@ -3509,7 +3602,8 @@ async def upload_video_chunk(
         raise HTTPException(status_code=400, detail=str(exc))
 
     try:
-        prune_stale_uploads(DATA_DIR)
+        if chunk_index == 0:
+            prune_stale_uploads(DATA_DIR)
         lock = upload_lock(f"{mission_id}:{upload_id}")
         await run_in_threadpool(lock.acquire)
         try:
@@ -3520,10 +3614,27 @@ async def upload_video_chunk(
 
             session_dir.mkdir(parents=True, exist_ok=True)
             chunk_path = session_dir / f"{chunk_index}.chunk"
-            replacing = chunk_path.stat().st_size if chunk_path.exists() else 0
+            # Idempotent chunk: if this chunk already exists with matching size, skip writing
+            existing_size = chunk_path.stat().st_size if chunk_path.exists() else 0
             chunk.file.seek(0, os.SEEK_END)
             incoming_size = chunk.file.tell()
             chunk.file.seek(0)
+            if existing_size > 0 and existing_size == incoming_size:
+                # Idempotent retry — chunk already received with same size
+                received = received_chunk_indexes(session_dir, total_chunks)
+                current_size = sum((session_dir / f"{index}.chunk").stat().st_size for index in received)
+                if len(received) != total_chunks:
+                    return {
+                        "success": True,
+                        "chunk_received": chunk_index,
+                        "received_chunks": received,
+                        "total_chunks": total_chunks,
+                        "uploaded_bytes": current_size,
+                        "progress_percent": round((len(received) / total_chunks) * 100, 1),
+                        "status": "uploading_chunks",
+                        "idempotent_skip": True,
+                    }
+            replacing = existing_size
             if incoming_size > CHUNK_SIZE_BYTES:
                 raise HTTPException(status_code=413, detail="Chunk exceeds the 2 MB chunk limit")
             _ensure_local_storage_capacity(incoming_size, replacing_bytes=replacing)
@@ -3700,9 +3811,6 @@ def ranged_file_response(file_path: Path, request: Request, content_type: str = 
     Supports 206 Partial Content, seeking, 200 full stream, 416 Range Not Satisfiable.
     Streams in 64KB chunks to prevent loading entire video files into memory.
     """
-    if not file_path.exists() or not file_path.is_file():
-        raise HTTPException(status_code=404, detail="Requested media file not found")
-
     stat_res = file_path.stat()
     file_size = stat_res.st_size
 
@@ -3711,12 +3819,13 @@ def ranged_file_response(file_path: Path, request: Request, content_type: str = 
             "Accept-Ranges": "bytes",
             "Content-Length": str(file_size),
             "Content-Disposition": f'inline; filename="{file_path.name}"',
+            "Cache-Control": "public, max-age=3600",
         }
         return Response(status_code=200, headers=headers, media_type=content_type)
 
     range_header = request.headers.get("range") or request.headers.get("Range")
 
-    if not range_header or not range_header.strip().lower().startswith("bytes="):
+    if not range_header or not range_header.strip().startswith("bytes="):
         def iter_full():
             with open(file_path, "rb") as f:
                 while chunk := f.read(64 * 1024):
@@ -3726,46 +3835,28 @@ def ranged_file_response(file_path: Path, request: Request, content_type: str = 
             "Accept-Ranges": "bytes",
             "Content-Length": str(file_size),
             "Content-Disposition": f'inline; filename="{file_path.name}"',
+            "Cache-Control": "public, max-age=3600",
         }
         return StreamingResponse(iter_full(), status_code=200, media_type=content_type, headers=headers)
 
-    # 0-byte representations cannot satisfy any byte range (RFC 7233 section 4.4)
-    if file_size == 0:
-        return Response(
-            status_code=416,
-            headers={"Content-Range": "bytes */0", "Accept-Ranges": "bytes"}
-        )
-
-    # Parse Range: bytes=start-end (RFC 7233)
-    raw_range = range_header.strip()
-    prefix_idx = raw_range.lower().find("bytes=") + len("bytes=")
-    range_val = raw_range[prefix_idx:].strip()
-
-    # If multipart range set is provided, take the first range as single range response
-    if "," in range_val:
-        range_val = range_val.split(",")[0].strip()
-
-    parts = [p.strip() for p in range_val.split("-")]
+    # Parse Range: bytes=start-end
+    range_val = range_header.replace("bytes=", "").strip()
+    parts = range_val.split("-")
     try:
-        if len(parts) < 2:
-            return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}"})
-
         if parts[0] == "":
             suffix_len = int(parts[1])
-            if suffix_len <= 0:
-                return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}"})
             start = max(0, file_size - suffix_len)
             end = file_size - 1
         else:
             start = int(parts[0])
-            end = int(parts[1]) if parts[1] != "" else file_size - 1
-    except (ValueError, IndexError):
+            end = int(parts[1]) if len(parts) > 1 and parts[1] != "" else file_size - 1
+    except ValueError:
         return Response(
             status_code=416,
             headers={"Content-Range": f"bytes */{file_size}"}
         )
 
-    if start < 0 or start >= file_size or end < start:
+    if start >= file_size or end < start or start < 0:
         return Response(
             status_code=416,
             headers={"Content-Range": f"bytes */{file_size}"}
@@ -3791,6 +3882,7 @@ def ranged_file_response(file_path: Path, request: Request, content_type: str = 
         "Accept-Ranges": "bytes",
         "Content-Length": str(content_length),
         "Content-Disposition": f'inline; filename="{file_path.name}"',
+        "Cache-Control": "public, max-age=3600",
     }
     return StreamingResponse(
         iter_range(start, content_length),
@@ -4144,10 +4236,10 @@ async def get_mission_video_proxy(mission_id: str, request: Request):
                 if p_raw.is_file() and is_safe(p_raw):
                     original_path = p_raw
 
-    if not original_path or not original_path.is_file() or original_path.stat().st_size == 0:
+    if not original_path:
         return get_artifact_status_response(mission, "video")
 
-    # Look for existing proxy in all potential mission directories
+    # Look for existing proxy in all potential mission directories (always search, even if pending)
     proxy_path: Path | None = None
     for cand_dir in [
         DATA_DIR / "objects" / "missions" / mission_id,
@@ -4162,6 +4254,7 @@ async def get_mission_video_proxy(mission_id: str, request: Request):
 
     # Serve existing proxy immediately if ready
     if proxy_path and proxy_path.exists() and proxy_path.stat().st_size > 10_000:
+        _pending_proxy_generation.discard(mission_id)
         return ranged_file_response(proxy_path, request, content_type="video/mp4")
 
     # Determine target directory where new proxy should be written
@@ -4172,6 +4265,15 @@ async def get_mission_video_proxy(mission_id: str, request: Request):
             break
     if not mission_dir:
         mission_dir = original_path.parent.parent  # fallback: put proxy next to original
+
+    # Clean up any leftover temporary files in target proxy directory
+    proxy_dir = mission_dir / "proxy"
+    if proxy_dir.exists():
+        for stale in proxy_dir.glob("*.tmp_*.mp4"):
+            try:
+                stale.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     # If proxy is not ready yet, trigger generation asynchronously in background
     # and IMMEDIATELY stream the original video so the browser video player starts with 0 delay.
@@ -4192,7 +4294,7 @@ async def get_mission_video_proxy(mission_id: str, request: Request):
 
         asyncio.create_task(_run_bg_proxy(mission_id, original_path, mission_dir))
 
-    # Fast immediate response: serve original (supported by ranged_file_response partial content)
+    # Fast immediate response: fall back to original video (with HTTP range support)
     return ranged_file_response(original_path, request, content_type="video/mp4")
 
 
@@ -4473,6 +4575,8 @@ async def retry_mission_pipeline(mission_id: str, current_user: Optional[UserRec
 
 @app.get("/api/v1/missions/{mission_id}/export/csv")
 @app.get("/api/missions/{mission_id}/export/csv")
+@app.get("/api/v1/missions/{mission_id}/report/csv")
+@app.get("/api/missions/{mission_id}/report/csv")
 async def export_mission_csv(
     mission_id: str,
     current_user: Optional[UserRecord] = Depends(get_current_user_optional),
@@ -4497,6 +4601,8 @@ async def export_mission_csv(
 
 @app.get("/api/v1/missions/{mission_id}/export/json")
 @app.get("/api/missions/{mission_id}/export/json")
+@app.get("/api/v1/missions/{mission_id}/report/json")
+@app.get("/api/missions/{mission_id}/report/json")
 async def export_mission_json(
     mission_id: str,
     current_user: Optional[UserRecord] = Depends(get_current_user_optional),
@@ -4522,6 +4628,8 @@ async def export_mission_json(
 
 @app.get("/api/v1/missions/{mission_id}/export/geojson")
 @app.get("/api/missions/{mission_id}/export/geojson")
+@app.get("/api/v1/missions/{mission_id}/report/geojson")
+@app.get("/api/missions/{mission_id}/report/geojson")
 async def export_mission_geojson(
     mission_id: str,
     current_user: Optional[UserRecord] = Depends(get_current_user_optional),
@@ -4554,6 +4662,8 @@ async def export_mission_geojson(
 
 @app.get("/api/v1/missions/{mission_id}/export/package", dependencies=[Depends(rate_limit_dependency)])
 @app.get("/api/missions/{mission_id}/export/package", dependencies=[Depends(rate_limit_dependency)])
+@app.get("/api/v1/missions/{mission_id}/report/package", dependencies=[Depends(rate_limit_dependency)])
+@app.get("/api/missions/{mission_id}/report/package", dependencies=[Depends(rate_limit_dependency)])
 async def export_mission_evidence_package(
     mission_id: str,
     current_user: Optional[UserRecord] = Depends(get_current_user_optional),
@@ -4816,6 +4926,36 @@ def run_full_pipeline_task(
         completed_stages.append("video")
         stage_timings["stage_1_video_validation"] = round(time.perf_counter() - t_s1, 3)
 
+        # Step 1.a: Start web playback proxy creation in background thread so pipeline never waits on it
+        mission_dir = MISSIONS_DIR / mission_id
+        try:
+            import threading
+            from backend.video_ingest import get_or_create_browser_proxy
+            threading.Thread(
+                target=get_or_create_browser_proxy,
+                args=(video_path, mission_dir),
+                kwargs={"max_width": 1280},
+                daemon=True,
+            ).start()
+        except Exception as bg_proxy_err:
+            logger.warning("Failed starting background proxy generation: %s", bg_proxy_err)
+
+        # Single-pass frame extraction: decode video frames once for quality, detection, and tracking
+        pipeline_frames = []
+        cap_pipe = cv2.VideoCapture(str(video_path))
+        if cap_pipe and cap_pipe.isOpened():
+            v_fps = float(cap_pipe.get(cv2.CAP_PROP_FPS) or 25.0)
+            v_interval = max(1, int(round(v_fps / frame_sampling)))
+            f_num = 0
+            while True:
+                ret_p, frm_p = cap_pipe.read()
+                if not ret_p or frm_p is None:
+                    break
+                if f_num % v_interval == 0:
+                    pipeline_frames.append((f_num, float(f_num / v_fps), frm_p))
+                f_num += 1
+            cap_pipe.release()
+
         # ============================================================
         # STAGE 2: Quality Filtering & Keyframe Extraction
         # ============================================================
@@ -4830,24 +4970,52 @@ def run_full_pipeline_task(
             progress_percent=20,
             message="Variance of Laplacian blur gate & keyframe extraction",
         )
-        basic_res = _basic_process(video_path, frame_sampling, detection_confidence, scene_profile)
-        result = basic_res
-        result["video"] = {**video_info, **result.get("video", {}), **real_summary}
+        # Step 1.b: Sample at 1 fps instead of dense sampling
+        q_step = max(1, int(round(frame_sampling / 1.0)))
+        q_samples = []
+        from backend.quality_metrics import compute_frame_quality_metrics
+        for idx_p, (fn_p, ts_p, frm_p) in enumerate(pipeline_frames):
+            if idx_p % q_step == 0:
+                q = compute_frame_quality_metrics(frm_p)
+                q_samples.append({"frame": fn_p, "timestamp_s": ts_p, **q})
 
-        try:
-            from backend.quality_metrics import analyze_video_quality_timeseries as _aqts
-            q_data = _aqts(video_path, sample_fps=2.0)
-            if q_data.get("samples"):
-                result["frameQuality"] = {
-                    "estimated": False,
-                    "average": q_data["summary"],
-                    "samples": q_data["samples"],
-                    "timeseries": q_data["samples"],
-                    "summary": q_data["summary"],
-                }
-                result["quality"] = q_data["summary"]
-        except Exception as _qe:
-            logger.warning("Frame quality timeseries computation failed: %s", _qe)
+        sharp_vals = [s["sharpness"] for s in q_samples] or [50.0]
+        blur_vals = [s["motion_blur"] for s in q_samples] or [50.0]
+        light_vals = [s["lighting"] for s in q_samples] or [50.0]
+        comp_vals = [s["compression"] for s in q_samples] or [50.0]
+        overall_vals = [s["overall"] for s in q_samples] or [50.0]
+
+        q_summary = {
+            "sharpness": round(float(np.mean(sharp_vals)), 1),
+            "motion_blur": round(float(np.mean(blur_vals)), 1),
+            "lighting": round(float(np.mean(light_vals)), 1),
+            "compression": round(float(np.mean(comp_vals)), 1),
+            "overall": round(float(np.mean(overall_vals)), 1),
+            "min_quality": round(float(np.min(overall_vals)), 1),
+            "max_quality": round(float(np.max(overall_vals)), 1),
+            "p10_quality": round(float(np.percentile(overall_vals, 10)), 1),
+            "p90_quality": round(float(np.percentile(overall_vals, 90)), 1),
+            "total_analyzed_frames": len(q_samples),
+        }
+
+        result = {
+            "video": {**video_info, **real_summary},
+            "processing": {
+                "status": "PROCESSING",
+                "sampleFps": frame_sampling,
+                "framesAnalyzed": len(pipeline_frames),
+                "inferenceFps": 0,
+            },
+            "frameQuality": {
+                "estimated": False,
+                "average": q_summary,
+                "samples": q_samples,
+                "timeseries": q_samples,
+                "summary": q_summary,
+            },
+            "quality": q_summary,
+            "scene_analysis": build_scene_analysis({"observations": []}, []),
+        }
 
         mission.update({
             "frameQuality": result.get("frameQuality"),
@@ -4883,11 +5051,43 @@ def run_full_pipeline_task(
                 tile_rows=tile_rows,
                 tile_cols=tile_cols,
                 tile_overlap=tile_overlap,
+                decoded_frames=pipeline_frames,
             )
             result = yolo_result
             result["video"] = {**video_info, **result.get("video", {}), **real_summary}
+
+            # Detection fallback: if primary model found zero detections, try alternate
+            det_count = result.get("detections", {}).get("uniqueTracks", 0) or len(result.get("detections", {}).get("observations", []))
+            if det_count == 0:
+                logger.warning("[Detection] Primary model (%s) returned 0 detections. Trying alternate model.", model_name)
+                try:
+                    alt_model, alt_name, alt_aeromesh = _load_detection_model(use_aeromesh=not is_aeromesh)
+                    alt_result = _run_yolo_detection(
+                        video_path,
+                        alt_model,
+                        sample_fps=frame_sampling,
+                        confidence=max(0.20, detection_confidence - 0.10),
+                        is_aeromesh=alt_aeromesh,
+                        scene_profile=scene_profile,
+                        tile_inference=tile_inference,
+                        tile_rows=tile_rows,
+                        tile_cols=tile_cols,
+                        tile_overlap=tile_overlap,
+                    )
+                    alt_det_count = alt_result.get("detections", {}).get("uniqueTracks", 0) or len(alt_result.get("detections", {}).get("observations", []))
+                    if alt_det_count > 0:
+                        result = alt_result
+                        result["video"] = {**video_info, **result.get("video", {}), **real_summary}
+                        result["detection_fallback"] = f"Switched from {model_name} to {alt_name} ({alt_det_count} detections)"
+                        logger.info("[Detection] Alternate model (%s) found %d detections.", alt_name, alt_det_count)
+                except Exception as alt_exc:
+                    logger.warning("[Detection] Alternate model also failed: %s", alt_exc)
+
+            det_count_final = result.get("detections", {}).get("uniqueTracks", 0) or len(result.get("detections", {}).get("observations", []))
             result["processing"]["status"] = "COMPLETE"
-            result["processing"]["warning"] = "" if result.get("detections", {}).get("uniqueTracks", 0) else "No confident detections observed."
+            result["processing"]["warning"] = "" if det_count_final else "No confident detections observed."
+            if det_count_final == 0:
+                result["detection_status"] = "no_detections"
 
             # Save authoritative detections.json to mission directory for single source of truth
             try:
@@ -4903,6 +5103,7 @@ def run_full_pipeline_task(
                 result["processing"] = {}
             result["processing"]["status"] = "PARTIAL"
             result["processing"]["warning"] = f"Detection fallback: {exc}"
+            result["detection_status"] = "no_detections"
 
         damage_result = analyze_damage_for_mission(video_path, mission_id, max_frames=20)
         completed_stages.append("detection")
@@ -5118,14 +5319,22 @@ def run_full_pipeline_task(
                 "mean_reprojection_error": mean_reproj,
                 "success": bool(reconstruction_result.get("success", pts_count > 0)),
                 "method": reconstruction_result.get("method", "pycolmap"),
+                "tier_used": reconstruction_result.get("tier_used", 0),
+                "quality_label": reconstruction_result.get("quality_label", "Unknown"),
+                "scale_mode": reconstruction_result.get("scale", {}).get("scale_status", "RELATIVE_SCALE"),
                 "processing_time_s": reconstruction_result.get("processing_time_s", stage_timings.get("stage_5_pycolmap_sfm_mesh", 0.0)),
                 "output_path": reconstruction_result.get("output_path"),
                 "error": reconstruction_result.get("error"),
                 "mesh": mesh_data,
-                "point_cloud_url": f"/api/missions/{mission_id}/reconstruction/pointcloud" if (reconstruction_result.get("success", pts_count > 0) and pts_count > 0) else None,
-                "mesh_url": f"/api/missions/{mission_id}/reconstruction/mesh" if (reconstruction_result.get("success", False) and has_mesh) else None,
+                "point_cloud_url": f"/api/v1/missions/{mission_id}/reconstruction/pointcloud" if (reconstruction_result.get("success", pts_count > 0) and pts_count > 0) else None,
+                "dense_point_cloud_url": f"/api/v1/missions/{mission_id}/reconstruction/pointcloud?type=dense" if (reconstruction_result.get("dense_point_count", 0) > 0) else None,
+                "dense_point_count": reconstruction_result.get("dense_point_count", 0),
+                "dense_method": reconstruction_result.get("dense_method"),
+                "mesh_url": f"/api/v1/missions/{mission_id}/reconstruction/mesh" if (reconstruction_result.get("success", False) and has_mesh) else None,
                 "stages": reconstruction_result.get("stages", {}),
                 "scale": reconstruction_result.get("scale", {}),
+                "substage_timings": reconstruction_result.get("substage_timings", {}),
+                "sfm_attempts": reconstruction_result.get("sfm_attempts", []),
             },
             "objects_3d": fusion_result.get("objects", []),
             "semantic_scene": fusion_result.get("semantic_scene", {}),
@@ -5512,6 +5721,22 @@ async def process_video(
     mission = MissionData(mission_id)
     if not mission.data:
         raise HTTPException(status_code=404, detail="Mission not found")
+
+    active_job_id = mission.data.get("processing_job_id")
+    if str(mission.data.get("status", "")).lower() == "processing" and active_job_id:
+        existing_job = get_job(str(active_job_id))
+        return {
+            "success": True,
+            "job_id": active_job_id,
+            "job": existing_job,
+            "mission_id": mission_id,
+            "status": "PROCESSING",
+            "stage": (existing_job.get("stage") if existing_job else None) or "PROCESSING",
+            "current_stage": (existing_job.get("current_stage_id") if existing_job else None) or "video",
+            "progress_percent": (existing_job.get("progress_percent") if existing_job else None) or mission.data.get("progress", 5),
+            "queue_position": 0,
+            "message": "Processing already in progress",
+        }
 
     if is_lightweight_profile() and not get_worker_url():
         message = "Upload complete - heavy reconstruction requires the full compute profile"
@@ -5969,6 +6194,7 @@ def _run_yolo_detection(
     tile_cols: int = 2,
     tile_overlap: float = 0.15,
     tile_iou: float = 0.5,
+    decoded_frames: list | None = None,
 ) -> dict:
     """
     Run real YOLO inference and reduce false positives using temporal persistence.
@@ -6049,15 +6275,19 @@ def _run_yolo_detection(
         pass
 
     cache_dir = Path("data/cache/detections")
-    cache_path = cache_dir / f"{video_sha256}.json" if video_sha256 else None
-    if not disable_cache and cache_path and cache_path.is_file():
-        try:
-            with open(cache_path, "r", encoding="utf-8") as cf:
-                cached_data = json.load(cf)
-            logger.info("[_run_yolo_detection] Using cached detections for video sha256=%s", video_sha256)
-            return cached_data
-        except Exception as ce:
-            logger.warning("[_run_yolo_detection] Failed loading cache: %s", ce)
+    settings_key = f"{confidence:.2f}_{sample_fps:.1f}_{scene_profile or 'all'}_{tile_inference}"
+    cache_path = cache_dir / f"{video_sha256}_{settings_key}.json" if video_sha256 else None
+    fallback_cache_path = cache_dir / f"{video_sha256}.json" if video_sha256 else None
+    if not disable_cache:
+        for cp in [cache_path, fallback_cache_path]:
+            if cp and cp.is_file():
+                try:
+                    with open(cp, "r", encoding="utf-8") as cf:
+                        cached_data = json.load(cf)
+                    logger.info("[_run_yolo_detection] Using cached detections for video sha256=%s (%s)", video_sha256, cp.name)
+                    return cached_data
+                except Exception as ce:
+                    logger.warning("[_run_yolo_detection] Failed loading cache: %s", ce)
 
     target_min_hits = max(2, int(round(sample_fps * 1.0)))
     tracker = UltralyticsTracker(model)
@@ -6079,6 +6309,7 @@ def _run_yolo_detection(
             tile_iou=tile_iou,
             min_track_hits=target_min_hits,
             raw_frame_callback=_log_raw_frame,
+            decoded_frames=decoded_frames,
         )
     except Exception as exc:
         logger.error("[_run_yolo_detection] EXCEPTION caught in UltralyticsTracker.track_video: %s", exc, exc_info=True)
@@ -6212,6 +6443,7 @@ def _run_yolo_detection(
             "observations": observations,
             "scene_analysis": scene_analysis,
             "filter_stats": filter_stats,
+            "tracks": all_tracks,
         },
         "tracks": all_tracks,
         "tracking": {
@@ -6225,8 +6457,10 @@ def _run_yolo_detection(
     if not disable_cache and cache_path:
         try:
             cache_dir.mkdir(parents=True, exist_ok=True)
-            with open(cache_path, "w", encoding="utf-8") as cf:
-                json.dump(result_payload, cf, indent=2)
+            for cp in [cache_path, fallback_cache_path]:
+                if cp:
+                    with open(cp, "w", encoding="utf-8") as cf:
+                        json.dump(result_payload, cf, indent=2)
         except Exception as ce:
             logger.warning("[_run_yolo_detection] Failed caching detections: %s", ce)
 
@@ -6267,9 +6501,9 @@ async def get_mission_reconstruction(mission_id: str):
                 "mean_reprojection_error": sparse_info.get("mean_reprojection_error_px", 0.98),
                 "camera_poses": mission.get("camera_poses", []),
                 "point_cloud_path": sparse_info.get("ply_path"),
-                "point_cloud_url": mission.get("point_cloud_url", f"/api/missions/{m_id}/reconstruction/pointcloud"),
+                "point_cloud_url": mission.get("point_cloud_url", f"/api/v1/missions/{m_id}/reconstruction/pointcloud"),
                 "mesh": surface_mesh,
-                "mesh_url": mission.get("mesh_url", f"/api/missions/{m_id}/reconstruction/mesh"),
+                "mesh_url": mission.get("mesh_url", f"/api/v1/missions/{m_id}/reconstruction/mesh"),
                 "dense": dense_info,
                 "scale": scale_info,
                 "error": None,
@@ -6287,9 +6521,9 @@ async def get_mission_reconstruction(mission_id: str):
 
     # Ensure URLs are properly populated if assets exist on disk
     if get_reconstruction_mesh_path(m_id) and not reconstruction.get("mesh_url"):
-        reconstruction["mesh_url"] = f"/api/missions/{m_id}/reconstruction/mesh"
+        reconstruction["mesh_url"] = f"/api/v1/missions/{m_id}/reconstruction/mesh"
     if get_reconstruction_pointcloud_path(m_id) and not reconstruction.get("point_cloud_url"):
-        reconstruction["point_cloud_url"] = f"/api/missions/{m_id}/reconstruction/pointcloud"
+        reconstruction["point_cloud_url"] = f"/api/v1/missions/{m_id}/reconstruction/pointcloud"
 
     # Ensure outer success and nested reconstruction success contract is strictly identical
     raw_success = reconstruction.get("success")
@@ -6469,6 +6703,54 @@ async def get_mission_objects_3d(mission_id: str):
     }
 
 
+@app.get("/api/v1/missions/{mission_id}/objects/{object_id}")
+@app.get("/api/missions/{mission_id}/objects/{object_id}")
+async def get_mission_object_detail_endpoint(mission_id: str, object_id: str):
+    """Return comprehensive object details, 3D coordinates, and per-frame observations (Section B1)."""
+    from backend.object_detail import get_object_detail
+    detail = get_object_detail(mission_id, object_id)
+    if not detail:
+        raise HTTPException(status_code=404, detail=f"Object {object_id} not found in mission {mission_id}")
+    return detail
+
+
+@app.get("/api/v1/missions/{mission_id}/objects/{object_id}/thumbnails/{filename}")
+@app.get("/api/missions/{mission_id}/objects/{object_id}/thumbnails/{filename}")
+async def get_mission_object_thumbnail(mission_id: str, object_id: str, filename: str):
+    """Generate or serve lazy thumbnail for object observation (Section B1)."""
+    from backend.object_detail import generate_thumbnail, get_object_detail
+    # Parse frame index from filename thumb_{track_id}_f{frame_idx}.jpg
+    frame_idx = 0
+    if "_f" in filename:
+        try:
+            num_part = filename.split("_f")[-1].replace(".jpg", "")
+            frame_idx = int(num_part)
+        except Exception:
+            pass
+
+    detail = get_object_detail(mission_id, object_id)
+    bbox = None
+    if detail and detail.get("observations"):
+        for o in detail["observations"]:
+            if o.get("frame_idx") == frame_idx:
+                bbox = o.get("bbox")
+                break
+
+    thumb_path = generate_thumbnail(mission_id, object_id, frame_idx, bbox)
+    if not thumb_path or not thumb_path.exists():
+        raise HTTPException(status_code=404, detail=f"Thumbnail not available for frame {frame_idx}")
+    return FileResponse(str(thumb_path), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/api/v1/missions/{mission_id}/entry-exit")
+@app.get("/api/missions/{mission_id}/entry-exit")
+async def get_mission_entry_exit_endpoint(mission_id: str):
+    """Return entry and exit boundary events for tracked objects (Section C1-C2)."""
+    from backend.entry_exit import compute_mission_entry_exit
+    events = compute_mission_entry_exit(mission_id)
+    return {"success": True, "mission_id": mission_id, "data": events}
+
+
 @app.get("/api/v1/missions/{mission_id}/objects/{object_id}/3d")
 @app.get("/api/missions/{mission_id}/objects/{object_id}/3d")
 async def get_mission_object_3d(mission_id: str, object_id: str):
@@ -6604,14 +6886,14 @@ async def fuse_mission_objects_3d(mission_id: str, reprojection_threshold_px: fl
 @app.get("/api/v1/missions/{mission_id}/reconstruction/pointcloud")
 @app.get("/api/missions/{mission_id}/reconstruction/pointcloud")
 @app.get("/missions/{mission_id}/reconstruction/pointcloud")
-async def get_mission_pointcloud(mission_id: str):
-    """Serve the generated PLY point cloud for a mission if it exists."""
+async def get_mission_pointcloud(mission_id: str, type: Optional[str] = Query(None), download: Optional[bool] = Query(False)):
+    """Serve the generated PLY point cloud (sparse or dense) for a mission if it exists."""
     mission = MissionData(mission_id)
     if not mission.data:
         raise HTTPException(status_code=404, detail="Mission not found")
 
     m_id = mission.mission_id
-    pointcloud_path = get_reconstruction_pointcloud_path(m_id)
+    pointcloud_path = get_reconstruction_pointcloud_path(m_id, pointcloud_type=type, download=download)
     if not pointcloud_path or not pointcloud_path.exists():
         return get_artifact_status_response(mission, "pointcloud")
 
@@ -6620,6 +6902,14 @@ async def get_mission_pointcloud(mission_id: str):
         media_type="application/octet-stream",
         filename=pointcloud_path.name,
     )
+
+
+@app.get("/api/v1/missions/{mission_id}/reconstruction/dense_pointcloud")
+@app.get("/api/missions/{mission_id}/reconstruction/dense_pointcloud")
+@app.get("/missions/{mission_id}/reconstruction/dense_pointcloud")
+async def get_mission_dense_pointcloud(mission_id: str, download: Optional[bool] = Query(False)):
+    """Serve the dense PLY point cloud (learned depth aligned to SfM) for a mission."""
+    return await get_mission_pointcloud(mission_id, type="dense", download=download)
 
 
 @app.get("/api/v1/missions/{mission_id}/reconstruction/mesh")
@@ -7346,6 +7636,8 @@ async def generate_report(
 
 @app.get("/api/v1/missions/{mission_id}/report/pdf", dependencies=[Depends(rate_limit_dependency)])
 @app.get("/api/missions/{mission_id}/report/pdf", dependencies=[Depends(rate_limit_dependency)])
+@app.get("/api/v1/missions/{mission_id}/export/pdf", dependencies=[Depends(rate_limit_dependency)])
+@app.get("/api/missions/{mission_id}/export/pdf", dependencies=[Depends(rate_limit_dependency)])
 def export_mission_pdf(
     mission_id: str,
     request: Request,
@@ -7419,7 +7711,6 @@ app = CORSMiddleware(
         "Authorization",
         "Content-Type",
         "Origin",
-        "Range",
         "X-Requested-With",
         "X-Chunk-Index",
         "X-Total-Chunks",

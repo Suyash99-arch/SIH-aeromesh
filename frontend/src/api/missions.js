@@ -1,21 +1,9 @@
-export function cleanMissionId(id) {
-  if (!id) return "";
-  if (typeof id === "object" && id !== null) {
-    return cleanMissionId(id.id || id.mission_id || id.missionId);
-  }
-  const s = String(id).trim();
-  if (s === "[object Object]" || s === "{missionId}" || s === "undefined" || s === "null" || !s) {
-    return "";
-  }
-  return s;
-}
-
 /**
  * Shared mission state management
  * Single source of truth for all mission data
  */
 
-import { missions as seededMissions } from "../data/missions";
+import { missions as seededMissions } from "../data/missions.js";
 import { formatApiError } from "../utils/errorUtils.js";
 import { joinApiUrl } from "./url.js";
 export { formatApiError };
@@ -36,8 +24,65 @@ export function getApiBase() {
 
 
 export const API_BASE = getApiBase();
-export const apiUrl = (endpoint) => joinApiUrl(API_BASE, endpoint);
-export const apiFetch = (endpoint, options) => window.fetch(apiUrl(endpoint), options);
+function rejectObjectMissionPath(endpoint) {
+  let decodedEndpoint = String(endpoint);
+  try {
+    decodedEndpoint = decodeURIComponent(decodedEndpoint);
+  } catch {
+    // Keep the original endpoint for the placeholder check.
+  }
+  if (/\[object\s+object\]/iu.test(decodedEndpoint)) {
+    throw new Error("Invalid mission ID. Please select a mission and try again.");
+  }
+}
+
+export function normalizeMissionId(value) {
+  const candidate = typeof value === "string"
+    ? value
+    : value && typeof value === "object" && !Array.isArray(value)
+      ? (typeof value.id === "string" ? value.id : value.mission_id)
+      : null;
+  if (typeof candidate !== "string" || !candidate.trim() || /\[object\s+object\]/iu.test(candidate)) {
+    throw new Error("Invalid mission ID. Please select a mission and try again.");
+  }
+  return candidate.trim();
+}
+
+export const apiUrl = (endpoint) => {
+  rejectObjectMissionPath(endpoint);
+  return joinApiUrl(API_BASE, endpoint);
+};
+export const apiFetch = (endpoint, options) => {
+  rejectObjectMissionPath(endpoint);
+  return window.fetch(apiUrl(endpoint), options);
+};
+
+/**
+ * Safely parse a fetch Response as JSON.
+ * Handles: empty body, 204 No Content, non-JSON content types, parse errors.
+ * Returns fallback (default: null) on any parsing failure.
+ */
+export async function safeJsonParse(response, fallback = null) {
+  if (!response) return fallback;
+  if (!response.ok) {
+    console.warn(`[API] Response HTTP ${response.status} for ${response.url}`);
+    // Try to parse error body for detail
+    try {
+      const text = await response.text();
+      if (text) return JSON.parse(text);
+    } catch { /* ignore */ }
+    return fallback;
+  }
+  try {
+    const text = await response.text();
+    if (!text || !text.trim()) return fallback;
+    return JSON.parse(text);
+  } catch (err) {
+    console.warn(`[API] JSON parse failed for ${response.url}:`, err);
+    return fallback;
+  }
+}
+
 export const BACKEND_URL = API_BASE.replace(/\/api(\/v1)?$/, "");
 
 export function getUploadBase() {
@@ -46,7 +91,7 @@ export function getUploadBase() {
     const clean = String(envUpload).replace(/\/+$/, "");
     return clean.endsWith("/api/v1") ? clean : `${clean}/api/v1`;
   }
-  return "https://sih-aeromesh.onrender.com/api/v1";
+  return API_BASE;
 }
 export const UPLOAD_BASE = getUploadBase();
 
@@ -126,9 +171,9 @@ export function resolveAssetUrl(url) {
 }
 
 export async function fetchArtifactsStatus(missionId) {
-  if (!missionId) return null;
+  const id = normalizeMissionId(missionId);
   try {
-    const res = await apiFetch(`/missions/${missionId}/artifacts`, {
+    const res = await apiFetch(`/missions/${id}/artifacts`, {
       headers: getAuthHeaders(),
     });
     if (!res.ok) return null;
@@ -139,7 +184,7 @@ export async function fetchArtifactsStatus(missionId) {
 }
 
 function normalizeMission(rawMission = {}) {
-  const mId = cleanMissionId(rawMission.id || rawMission.mission_id || "");
+  const mId = rawMission.id || rawMission.mission_id || "";
   const baseDefaults = fallbackMission;
   const missionStatus = String(rawMission.status || "").toLowerCase();
   const videoMeta = rawMission.video && typeof rawMission.video === "object" ? rawMission.video : {};
@@ -441,11 +486,8 @@ export async function createMission({ name, missionType, location, operator }) {
   }
 }
 
-async function fetchMission(rawMissionId, forceRefresh = true) {
-  const missionId = cleanMissionId(rawMissionId);
-  if (!missionId) {
-    return Promise.resolve(null);
-  }
+async function fetchMission(missionId, forceRefresh = true) {
+  missionId = normalizeMissionId(missionId);
   if (!forceRefresh && missionCache.has(missionId)) {
     const cached = missionCache.get(missionId);
     if (cached && cached.status !== "processing" && cached.canonical_summary) {
@@ -583,11 +625,8 @@ async function fetchMission(rawMissionId, forceRefresh = true) {
   }
 }
 
-export function getMission(rawMissionId, forceRefresh = true) {
-  const missionId = cleanMissionId(rawMissionId);
-  if (!missionId) {
-    return Promise.resolve(null);
-  }
+export function getMission(missionId, forceRefresh = true) {
+  missionId = normalizeMissionId(missionId);
   if (missionRequestPromises.has(missionId)) {
     return missionRequestPromises.get(missionId);
   }
@@ -602,6 +641,7 @@ export function getMission(rawMissionId, forceRefresh = true) {
 }
 
 export async function uploadVideo(missionId, file) {
+  missionId = normalizeMissionId(missionId);
   if (file.size > 4 * 1024 * 1024) {
     throw new Error("Files larger than 4 MB must use resumable chunked upload.");
   }
@@ -644,6 +684,7 @@ export async function uploadVideo(missionId, file) {
 }
 
 export async function uploadVideoChunk(missionId, file, onProgress, signal, options = {}) {
+  missionId = normalizeMissionId(missionId);
   if (!file.size) throw new Error("The selected video file is empty.");
   const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB chunks
   const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
@@ -756,6 +797,7 @@ export async function uploadVideoChunk(missionId, file, onProgress, signal, opti
 }
 
 export async function deleteMission(missionId) {
+  missionId = normalizeMissionId(missionId);
   const response = await apiFetch(`/missions/${missionId}`, {
     method: "DELETE",
     headers: getAuthHeaders(),
@@ -819,9 +861,8 @@ export async function createShareLink(missionId, days = 7) {
   return response.json();
 }
 
-export async function getProcessingStatus(rawMissionId) {
-  const missionId = cleanMissionId(rawMissionId);
-  if (!missionId) return null;
+export async function getProcessingStatus(missionId) {
+  missionId = normalizeMissionId(missionId);
   try {
     const response = await apiFetch(
       `/missions/${missionId}/processing-status`,
@@ -841,12 +882,11 @@ export async function getProcessingStatus(rawMissionId) {
 }
 
 export async function processVideo(
-  rawMissionId,
+  missionId,
   optionsOrFrameSampling = 2,
   ...rest
 ) {
-  const missionId = cleanMissionId(rawMissionId);
-  if (!missionId) return { success: false, error: "Invalid mission ID" };
+  missionId = normalizeMissionId(missionId);
   try {
     let options = {};
     if (typeof optionsOrFrameSampling === "object" && optionsOrFrameSampling !== null) {
@@ -1097,7 +1137,7 @@ export async function fetchGeoJsonStatus(missionId) {
     const response = await apiFetch(
       `/missions/${missionId}/export/geojson`,
     );
-    return await response.json();
+    return await safeJsonParse(response);
   } catch (error) {
     console.error("GeoJSON status error:", error);
     return { available: false, reason: "GeoJSON query failed" };
@@ -1120,7 +1160,13 @@ export async function fetchCalibrations(missionId) {
         headers: getAuthHeaders(),
       },
     );
-    return await response.json();
+    if (!response.ok) {
+      console.warn(`[API] fetchCalibrations returned HTTP ${response.status}`);
+      return { success: false, scale_status: "RELATIVE_SCALE", calibrations: [] };
+    }
+    const text = await response.text();
+    if (!text) return { success: false, scale_status: "RELATIVE_SCALE", calibrations: [] };
+    return JSON.parse(text);
   } catch (error) {
     console.error("fetchCalibrations error:", error);
     return { success: false, scale_status: "RELATIVE_SCALE", calibrations: [] };
@@ -1137,7 +1183,7 @@ export async function calibrateReferenceDistance(missionId, payload) {
         body: JSON.stringify(payload),
       },
     );
-    return await response.json();
+    return await safeJsonParse(response);
   } catch (error) {
     console.error("calibrateReferenceDistance error:", error);
     throw error;
@@ -1153,7 +1199,7 @@ export async function deactivateCalibrations(missionId) {
         headers: getAuthHeaders(),
       },
     );
-    return await response.json();
+    return await safeJsonParse(response);
   } catch (error) {
     console.error("deactivateCalibrations error:", error);
     throw error;
@@ -1170,7 +1216,7 @@ export async function measureDistance3D(missionId, payload) {
         body: JSON.stringify(payload),
       },
     );
-    return await response.json();
+    return await safeJsonParse(response);
   } catch (error) {
     console.error("measureDistance3D error:", error);
     throw error;
@@ -1187,7 +1233,7 @@ export async function measurePolygon3D(missionId, payload) {
         body: JSON.stringify(payload),
       },
     );
-    return await response.json();
+    return await safeJsonParse(response);
   } catch (error) {
     console.error("measurePolygon3D error:", error);
     throw error;
@@ -1204,7 +1250,7 @@ export async function measureElevation3D(missionId, payload) {
         body: JSON.stringify(payload),
       },
     );
-    return await response.json();
+    return await safeJsonParse(response);
   } catch (error) {
     console.error("measureElevation3D error:", error);
     throw error;
@@ -1221,7 +1267,7 @@ export async function measureObject3D(missionId, objectId, payload = {}) {
         body: JSON.stringify(payload),
       },
     );
-    return await response.json();
+    return await safeJsonParse(response);
   } catch (error) {
     console.error("measureObject3D error:", error);
     throw error;
@@ -1238,7 +1284,7 @@ export async function measureVolume3D(missionId, payload = {}) {
         body: JSON.stringify(payload),
       },
     );
-    return await response.json();
+    return await safeJsonParse(response);
   } catch (error) {
     console.error("measureVolume3D error:", error);
     throw error;
@@ -1256,7 +1302,7 @@ export async function fetchSemanticScene(missionId) {
       },
     );
     if (!response.ok) return { success: false, semantic_scene: null };
-    return await response.json();
+    return await safeJsonParse(response);
   } catch (error) {
     console.warn("[API] fetchSemanticScene fallback:", error);
     return { success: false, semantic_scene: null };
@@ -1274,7 +1320,7 @@ export async function fetchObjects3D(missionId) {
       },
     );
     if (!response.ok) return { success: false, objects: [] };
-    return await response.json();
+    return await safeJsonParse(response);
   } catch (error) {
     console.warn("[API] fetchObjects3D fallback:", error);
     return { success: false, objects: [] };
@@ -1292,7 +1338,7 @@ export async function fetchObjectEvidence(missionId, objectId) {
       },
     );
     if (!response.ok) return { success: false, error: `HTTP ${response.status}` };
-    return await response.json();
+    return await safeJsonParse(response);
   } catch (error) {
     console.warn("[API] fetchObjectEvidence fallback:", error);
     return { success: false, error: error.message };
@@ -1633,8 +1679,7 @@ export async function estimatePipelineEtaApi(params = {}) {
 
 
 
-export async function fetchMissionMarkings(rawMissionId) {
-  const missionId = cleanMissionId(rawMissionId);
+export async function fetchMissionMarkings(missionId) {
   if (!missionId) return [];
   try {
     const res = await apiFetch(`/missions/${missionId}/markings`, {
@@ -1682,8 +1727,7 @@ export async function deleteMissionMarking(missionId, markingId) {
   }
 }
 
-export async function fetchMissionKeyframes(rawMissionId) {
-  const missionId = cleanMissionId(rawMissionId);
+export async function fetchMissionKeyframes(missionId) {
   if (!missionId) return [];
   try {
     const res = await apiFetch(`/missions/${missionId}/keyframes`, {
