@@ -1430,8 +1430,12 @@ def print_startup_summary(dev: Dict[str, Any], env_info: Dict[str, Any]):
     logger.info("Startup summary initialized: mode=%s, db=%s, storage=%s, pipeline=%s", mode, db_type, storage_type, pipeline_on)
 
 
+_seeded_demo_missions: List[str] = []
+
+
 @app.on_event("startup")
 async def startup_hardware_detection():
+    global _seeded_demo_missions
     log_process_memory("startup")
     try:
         removed_uploads = prune_stale_uploads(DATA_DIR)
@@ -1475,6 +1479,13 @@ async def startup_hardware_detection():
     # 3. Print Clean Startup Summary
     print_startup_summary(dev, env_info)
     log_process_memory("startup_complete")
+
+    # 3b. Seed bundled demo missions when DEMO_SEED=true
+    try:
+        from backend.demo_seed_loader import seed_demo_missions_if_enabled
+        _seeded_demo_missions = seed_demo_missions_if_enabled(MISSIONS_DIR, DATA_DIR / "objects")
+    except Exception as seed_exc:
+        logger.warning("Demo seed loader encountered an error: %s", seed_exc)
 
     # 4. Orphaned Job Recovery: Convert stuck PROCESSING / QUEUED missions to INTERRUPTED
     try:
@@ -1643,12 +1654,14 @@ async def health():
         db_status = "migration_failed"
     elif database_engine is None:
         db_status = "json_fallback"
+    elif not check_database(database_engine):
+        db_status = "db_unreachable"
     elif "postgres" in db_url:
-        db_status = "postgres_configured"
+        db_status = "ok"
     elif "sqlite" in db_url:
         db_status = "sqlite_configured"
     else:
-        db_status = "database_configured"
+        db_status = "ok"
 
     s3_configured = os.getenv("STORAGE_BACKEND", "").strip().lower() == "s3" or bool(os.getenv("S3_BUCKET"))
     storage_status = "s3" if s3_configured else "local_ephemeral"
@@ -1671,11 +1684,13 @@ async def health():
     mounted_prefixes = sorted(list(prefixes))
 
     return {
-        "status": "healthy",
+        "status": "healthy" if db_status not in ("migration_failed", "db_unreachable") else "degraded",
         "ok": True,
         "version": fastapi_app.version,
         "git_commit": git_commit,
         "db": db_status,
+        **({"db_error": database_migration_error_summary} if database_migration_error_summary else {}),
+        "demo_missions": _seeded_demo_missions,
         "storage": storage_status,
         "pipeline_enabled": pipeline_on,
         "pipeline_mode": pipeline_mode,

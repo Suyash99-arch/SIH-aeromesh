@@ -1,0 +1,735 @@
+{
+  "success": true,
+  "status": "COMPLETED",
+  "engine": "pycolmap_authoritative",
+  "tier_used": 1,
+  "quality_label": "Full",
+  "sparse_point_count": 3457,
+  "point_count": 284630,
+  "dense_point_count": 284630,
+  "registered_cameras": 40,
+  "total_images": 40,
+  "mean_reprojection_error": 0.541,
+  "camera_poses": [
+    {
+      "camera_id": 12,
+      "image_name": "frame_00011.jpg",
+      "position": [
+        -0.12,
+        0.829,
+        -2.425
+      ],
+      "viewing_direction": [
+        -0.035,
+        0.022,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 20,
+      "image_name": "frame_00019.jpg",
+      "position": [
+        -0.014,
+        0.023,
+        -0.143
+      ],
+      "viewing_direction": [
+        -0.039,
+        0.022,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 21,
+      "image_name": "frame_00020.jpg",
+      "position": [
+        0.006,
+        -0.044,
+        0.149
+      ],
+      "viewing_direction": [
+        -0.04,
+        0.021,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 23,
+      "image_name": "frame_00022.jpg",
+      "position": [
+        0.036,
+        -0.251,
+        0.722
+      ],
+      "viewing_direction": [
+        -0.04,
+        0.022,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 27,
+      "image_name": "frame_00026.jpg",
+      "position": [
+        0.103,
+        -0.617,
+        1.873
+      ],
+      "viewing_direction": [
+        -0.041,
+        0.021,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 29,
+      "image_name": "frame_00028.jpg",
+      "position": [
+        0.133,
+        -0.785,
+        2.452
+      ],
+      "viewing_direction": [
+        -0.041,
+        0.021,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 31,
+      "image_name": "frame_00030.jpg",
+      "position": [
+        0.161,
+        -0.98,
+        3.032
+      ],
+      "viewing_direction": [
+        -0.041,
+        0.021,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 33,
+      "image_name": "frame_00032.jpg",
+      "position": [
+        0.184,
+        -1.154,
+        3.601
+      ],
+      "viewing_direction": [
+        -0.041,
+        0.02,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 35,
+      "image_name": "frame_00034.jpg",
+      "position": [
+        0.203,
+        -1.359,
+        4.157
+      ],
+      "viewing_direction": [
+        -0.041,
+        0.02,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 38,
+      "image_name": "frame_00037.jpg",
+      "position": [
+        0.23,
+        -1.655,
+        4.972
+      ],
+      "viewing_direction": [
+        -0.042,
+        0.021,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 2,
+      "image_name": "frame_00001.jpg",
+      "position": [
+        -0.251,
+        1.77,
+        -5.409
+      ],
+      "viewing_direction": [
+        -0.029,
+        0.023,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 5,
+      "image_name": "frame_00004.jpg",
+      "position": [
+        -0.222,
+        1.498,
+        -4.463
+      ],
+      "viewing_direction": [
+        -0.031,
+        0.022,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 10,
+      "image_name": "frame_00009.jpg",
+      "position": [
+        -0.151,
+        0.967,
+        -3.038
+      ],
+      "viewing_direction": [
+        -0.034,
+        0.023,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 11,
+      "image_name": "frame_00010.jpg",
+      "position": [
+        -0.134,
+        0.889,
+        -2.737
+      ],
+      "viewing_direction": [
+        -0.035,
+        0.023,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 13,
+      "image_name": "frame_00012.jpg",
+      "position": [
+        -0.102,
+        0.74,
+        -2.127
+      ],
+      "viewing_direction": [
+        -0.036,
+        0.022,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 19,
+      "image_name": "frame_00018.jpg",
+      "position": [
+        -0.034,
+        0.088,
+        -0.443
+      ],
+      "viewing_direction": [
+        -0.039,
+        0.023,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 28,
+      "image_name": "frame_00027.jpg",
+      "position": [
+        0.121,
+        -0.688,
+        2.168
+      ],
+      "viewing_direction": [
+        -0.041,
+        0.021,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 30,
+      "image_name": "frame_00029.jpg",
+      "position": [
+        0.149,
+        -0.883,
+        2.737
+      ],
+      "viewing_direction": [
+        -0.041,
+        0.021,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 32,
+      "image_name": "frame_00031.jpg",
+      "position": [
+        0.167,
+        -1.074,
+        3.319
+      ],
+      "viewing_direction": [
+        -0.041,
+        0.021,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 36,
+      "image_name": "frame_00035.jpg",
+      "position": [
+        0.212,
+        -1.442,
+        4.435
+      ],
+      "viewing_direction": [
+        -0.042,
+        0.02,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 39,
+      "image_name": "frame_00038.jpg",
+      "position": [
+        0.236,
+        -1.744,
+        5.241
+      ],
+      "viewing_direction": [
+        -0.042,
+        0.021,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 40,
+      "image_name": "frame_00039.jpg",
+      "position": [
+        0.246,
+        -1.81,
+        5.515
+      ],
+      "viewing_direction": [
+        -0.042,
+        0.021,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 1,
+      "image_name": "frame_00000.jpg",
+      "position": [
+        -0.266,
+        1.876,
+        -5.725
+      ],
+      "viewing_direction": [
+        -0.028,
+        0.023,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 3,
+      "image_name": "frame_00003.jpg",
+      "position": [
+        -0.225,
+        1.591,
+        -4.779
+      ],
+      "viewing_direction": [
+        -0.03,
+        0.023,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 14,
+      "image_name": "frame_00014.jpg",
+      "position": [
+        -0.079,
+        0.497,
+        -1.566
+      ],
+      "viewing_direction": [
+        -0.037,
+        0.023,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 16,
+      "image_name": "frame_00015.jpg",
+      "position": [
+        -0.067,
+        0.38,
+        -1.291
+      ],
+      "viewing_direction": [
+        -0.038,
+        0.023,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 18,
+      "image_name": "frame_00017.jpg",
+      "position": [
+        -0.046,
+        0.172,
+        -0.736
+      ],
+      "viewing_direction": [
+        -0.039,
+        0.023,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 22,
+      "image_name": "frame_00021.jpg",
+      "position": [
+        0.018,
+        -0.136,
+        0.438
+      ],
+      "viewing_direction": [
+        -0.04,
+        0.021,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 24,
+      "image_name": "frame_00023.jpg",
+      "position": [
+        0.05,
+        -0.337,
+        1.009
+      ],
+      "viewing_direction": [
+        -0.04,
+        0.022,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 26,
+      "image_name": "frame_00025.jpg",
+      "position": [
+        0.081,
+        -0.528,
+        1.581
+      ],
+      "viewing_direction": [
+        -0.04,
+        0.021,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 4,
+      "image_name": "frame_00002.jpg",
+      "position": [
+        -0.24,
+        1.684,
+        -5.092
+      ],
+      "viewing_direction": [
+        -0.029,
+        0.023,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 6,
+      "image_name": "frame_00005.jpg",
+      "position": [
+        -0.214,
+        1.402,
+        -4.142
+      ],
+      "viewing_direction": [
+        -0.031,
+        0.022,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 7,
+      "image_name": "frame_00006.jpg",
+      "position": [
+        -0.194,
+        1.301,
+        -3.869
+      ],
+      "viewing_direction": [
+        -0.032,
+        0.022,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 8,
+      "image_name": "frame_00007.jpg",
+      "position": [
+        -0.175,
+        1.197,
+        -3.591
+      ],
+      "viewing_direction": [
+        -0.033,
+        0.022,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 9,
+      "image_name": "frame_00008.jpg",
+      "position": [
+        -0.169,
+        1.056,
+        -3.346
+      ],
+      "viewing_direction": [
+        -0.033,
+        0.023,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 15,
+      "image_name": "frame_00013.jpg",
+      "position": [
+        -0.09,
+        0.615,
+        -1.842
+      ],
+      "viewing_direction": [
+        -0.037,
+        0.022,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 17,
+      "image_name": "frame_00016.jpg",
+      "position": [
+        -0.06,
+        0.266,
+        -1.019
+      ],
+      "viewing_direction": [
+        -0.038,
+        0.023,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 25,
+      "image_name": "frame_00024.jpg",
+      "position": [
+        0.066,
+        -0.425,
+        1.299
+      ],
+      "viewing_direction": [
+        -0.04,
+        0.021,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 34,
+      "image_name": "frame_00033.jpg",
+      "position": [
+        0.186,
+        -1.254,
+        3.88
+      ],
+      "viewing_direction": [
+        -0.041,
+        0.02,
+        0.999
+      ]
+    },
+    {
+      "camera_id": 37,
+      "image_name": "frame_00036.jpg",
+      "position": [
+        0.221,
+        -1.554,
+        4.704
+      ],
+      "viewing_direction": [
+        -0.042,
+        0.021,
+        0.999
+      ]
+    }
+  ],
+  "point_cloud_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\model\\point_cloud.ply",
+  "point_cloud_url": "/api/v1/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/reconstruction/pointcloud",
+  "mesh": {
+    "status": "AVAILABLE",
+    "mesh_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\model\\dense_mesh.ply",
+    "vertex_count": 195005,
+    "face_count": 399896,
+    "method": "poisson_depth_aligned_to_sfm",
+    "glb_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\model\\dense_mesh.glb",
+    "glb_size_bytes": 9479824,
+    "storage_key": "missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/reconstruction/mesh.ply",
+    "glb_storage_key": "missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/reconstruction/model.glb"
+  },
+  "mesh_url": "/api/v1/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/reconstruction/mesh",
+  "dense": {
+    "status": "AVAILABLE",
+    "point_count": 284630
+  },
+  "dense_method": "monocular_depth_aligned_to_sfm",
+  "dense_point_cloud_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\model\\dense_point_cloud.ply",
+  "dense_mesh_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\model\\dense_mesh.ply",
+  "dense_residuals": {
+    "frame_00000.jpg": 0.0503,
+    "frame_00001.jpg": 0.0519,
+    "frame_00002.jpg": 0.0518,
+    "frame_00003.jpg": 0.0531,
+    "frame_00004.jpg": 0.0493,
+    "frame_00005.jpg": 0.0463,
+    "frame_00006.jpg": 0.0477,
+    "frame_00007.jpg": 0.0552,
+    "frame_00008.jpg": 0.0546,
+    "frame_00009.jpg": 0.0455,
+    "frame_00010.jpg": 0.0446,
+    "frame_00011.jpg": 0.0528,
+    "frame_00012.jpg": 0.0523,
+    "frame_00013.jpg": 0.0506,
+    "frame_00014.jpg": 0.0471,
+    "frame_00015.jpg": 0.0529,
+    "frame_00016.jpg": 0.0503,
+    "frame_00017.jpg": 0.0573,
+    "frame_00018.jpg": 0.0571,
+    "frame_00019.jpg": 0.0575,
+    "frame_00020.jpg": 0.0515,
+    "frame_00021.jpg": 0.0598,
+    "frame_00022.jpg": 0.0643,
+    "frame_00023.jpg": 0.0626,
+    "frame_00024.jpg": 0.057,
+    "frame_00025.jpg": 0.0585,
+    "frame_00026.jpg": 0.0679,
+    "frame_00027.jpg": 0.0606,
+    "frame_00028.jpg": 0.0581,
+    "frame_00029.jpg": 0.0545,
+    "frame_00030.jpg": 0.05,
+    "frame_00031.jpg": 0.066,
+    "frame_00032.jpg": 0.0748,
+    "frame_00033.jpg": 0.0655,
+    "frame_00034.jpg": 0.0765,
+    "frame_00035.jpg": 0.0725,
+    "frame_00036.jpg": 0.0725,
+    "frame_00037.jpg": 0.0851,
+    "frame_00038.jpg": 0.0744,
+    "frame_00039.jpg": 0.0719
+  },
+  "scale": {
+    "scale_status": "RELATIVE_SCALE",
+    "georeferencing_status": "UNREFERENCED",
+    "coordinate_system": "LOCAL_ARBITRARY",
+    "scale_method": "MONOCULAR_SFM_ESTIMATED",
+    "is_calibrated": false,
+    "unit": "relative_units",
+    "scale_factor": 1.0,
+    "uncertainty_note": "Monocular video SfM is scale-ambiguous; units are arbitrary relative coordinates, not true meters. Calibrate with a reference distance."
+  },
+  "stages": {
+    "sparse_sfm": {
+      "status": "COMPLETED",
+      "engine": "COLMAP SfM (CPU)",
+      "points": 3457,
+      "cameras": 40,
+      "total_images": 40,
+      "mean_reprojection_error": 0.541
+    },
+    "dense_mvs": {
+      "status": "SKIPPED_NO_GPU",
+      "engine": "COLMAP PatchMatch MVS",
+      "point_count": 0,
+      "reason": "N/A: NVIDIA CUDA GPU required for PatchMatch stereo (running on CPU)."
+    },
+    "dense_depth": {
+      "status": "COMPLETED",
+      "engine": "Depth Anything V2 (Small) Aligned to SfM",
+      "method": "monocular_depth_aligned_to_sfm",
+      "point_count": 284630,
+      "disclaimer": "Dense: learned depth aligned to SfM (estimated, not measured MVS)"
+    },
+    "surface_mesh": {
+      "status": "COMPLETED",
+      "engine": "Open3D Poisson (Depth 9)",
+      "method": "depth-fused: monocular depth aligned to SfM scale; relative scale; not MVS",
+      "vertex_count": 195005,
+      "face_count": 399896
+    },
+    "texturing": {
+      "status": "COMPLETED",
+      "method": "multi_view_camera_projection",
+      "engine": "Photogrammetric Keyframe Ray Projector"
+    },
+    "scale": {
+      "status": "RELATIVE_SCALE",
+      "is_calibrated": false,
+      "unit": "relative_units"
+    }
+  },
+  "substage_timings": {
+    "dynamic_mask_creation": 0.613,
+    "feature_extraction": 54.186,
+    "feature_matching": 57.194,
+    "mapper_ladder_A1_standard": 138.86,
+    "meshing_and_export": 165.524
+  },
+  "sfm_attempts": [
+    {
+      "attempt_id": "A1_standard",
+      "name": "Standard Aerial (3.0\u00b0 tri)",
+      "keyframe_count": 40,
+      "registered_cameras": 40,
+      "sparse_points": 3457,
+      "triangulated_pct": 100.0,
+      "mean_reproj_error_px": 0.541,
+      "elapsed_s": 138.86,
+      "status": "SUCCESS",
+      "reason": "Registered 40/40 cameras, 3457 points (reproj 0.541px)"
+    }
+  ],
+  "active_attempt": "A1_standard",
+  "processing_time_s": 416.48,
+  "error": null,
+  "video_metadata": {
+    "available": true,
+    "resolution": {
+      "width": 1280,
+      "height": 720
+    },
+    "fps": 25.0,
+    "total_frames": 125,
+    "duration_seconds": 5.0,
+    "intrinsics_status": "ESTIMATED",
+    "intrinsics_source": "ESTIMATED_BY_COLMAP",
+    "intrinsics_model": "PINHOLE_RADIAL",
+    "intrinsics_note": "Factory camera intrinsics not embedded; estimated automatically via COLMAP self-calibration."
+  },
+  "extraction_audit": {
+    "total_source_frames": 125,
+    "extracted_candidates": 40,
+    "selected_count": 40,
+    "rejected_count": 0,
+    "rejection_breakdown": {},
+    "sampling_interval": 1
+  },
+  "storage_key": "missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/reconstruction/point_cloud.ply"
+}

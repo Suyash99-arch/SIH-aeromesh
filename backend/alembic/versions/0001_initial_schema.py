@@ -18,7 +18,11 @@ def upgrade() -> None:
 
         postgis_enabled = os.getenv("AEROMESH_POSTGIS", "1").strip().lower() not in ("0", "false", "off", "no")
         if postgis_enabled:
-            op.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+            try:
+                with bind.begin_nested():
+                    op.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+            except Exception:
+                pass
     Base.metadata.create_all(bind)
 
 

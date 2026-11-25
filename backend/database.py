@@ -116,11 +116,30 @@ def get_database_url() -> str | None:
     return normalize_database_url(raw)
 
 
+def _postgres_connect_args(url: str) -> dict:
+    if not url.startswith("postgresql+psycopg://"):
+        return {}
+    try:
+        from urllib.parse import parse_qsl, urlsplit
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+        query_params = dict(parse_qsl(parts.query, keep_blank_values=True))
+        if "sslmode" not in query_params and host not in ("", "localhost", "127.0.0.1", "::1", "postgres"):
+            return {"sslmode": "require"}
+    except Exception:
+        pass
+    return {}
+
+
 def create_database_engine(database_url: str | None = None):
     url = normalize_database_url(database_url) if database_url else get_database_url()
     if not url:
         return None
-    connect_args = {"check_same_thread": False, "timeout": 30.0} if url.startswith("sqlite") else {}
+    connect_args = (
+        {"check_same_thread": False, "timeout": 30.0}
+        if url.startswith("sqlite")
+        else _postgres_connect_args(url)
+    )
     engine = create_engine(url, future=True, pool_pre_ping=True, connect_args=connect_args)
     if url.startswith("sqlite"):
         from sqlalchemy import event
@@ -223,7 +242,11 @@ def run_database_migrations(database_url: str | None = None) -> bool:
             logger.info("No Alembic version or application tables found; creating fresh schema (dialect: %s)", dialect)
             with engine.begin() as connection:
                 if dialect.startswith("postgresql") and os.getenv("AEROMESH_POSTGIS", "1").strip().lower() not in ("0", "false", "off", "no"):
-                    connection.execute(text("CREATE EXTENSION IF NOT EXISTS postgis"))
+                    try:
+                        with connection.begin_nested():
+                            connection.execute(text("CREATE EXTENSION IF NOT EXISTS postgis"))
+                    except Exception as exc:
+                        logger.warning("PostGIS extension not enabled (continuing without PostGIS): %s", exc)
                 ModelBase.metadata.create_all(connection)
             command.stamp(alembic_cfg, "head")
             logger.info("Fresh schema created and stamped at Alembic head")

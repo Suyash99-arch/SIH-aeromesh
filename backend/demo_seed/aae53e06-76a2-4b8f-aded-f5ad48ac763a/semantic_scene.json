@@ -1,0 +1,2665 @@
+{
+  "coordinate_system": "LOCAL_ARBITRARY",
+  "scale_status": "RELATIVE_SCALE",
+  "georeferencing_status": "UNREFERENCED",
+  "total_objects": 27,
+  "all_candidates_count": 30,
+  "valid_objects": 27,
+  "low_confidence_objects": 3,
+  "insufficient_evidence_objects": 0,
+  "moving_objects": 2,
+  "static_objects": 25,
+  "vehicles": 27,
+  "people": 0,
+  "maritime": 0,
+  "aircraft": 0,
+  "reprojection_threshold_px": 25.0,
+  "reprojection_statistics": {
+    "mean_reprojection_error_px": 74.492,
+    "mean_px": 74.492,
+    "median_reprojection_error_px": 0.06,
+    "median_px": 0.06,
+    "max_reprojection_error_px": 1272.96,
+    "max_px": 1272.96,
+    "acceptance_rate_pct": 90.0,
+    "threshold_px": 25.0
+  },
+  "objects": [
+    {
+      "object_id": "OBJ_1",
+      "track_id": "1",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        3.373,
+        0.895,
+        19.339
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00000.jpg",
+          "x": -1.1372,
+          "y": 0.7207,
+          "z": 20.5052,
+          "reprojection_error_px": 1273.25
+        },
+        {
+          "timestamp": 0.48,
+          "frame_id": "frame_00012.jpg",
+          "x": 7.8824,
+          "y": 1.0691,
+          "z": 18.1719,
+          "reprojection_error_px": 1272.68
+        }
+      ],
+      "association_status": "LOW_CONFIDENCE",
+      "association_confidence": 0.479,
+      "mean_reprojection_error_px": 1272.96,
+      "reprojection_error": 1272.96,
+      "evidence_count": 2,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00000.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00000.jpg",
+          "timestamp": 0.0,
+          "camera_id": 1,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.92919921875,
+          "bbox_2d": [
+            573.0,
+            288.5,
+            588.0,
+            310.5
+          ],
+          "pixel_center": [
+            580.5,
+            299.5
+          ],
+          "reprojected_point_2d": [
+            1853.7,
+            302.9
+          ],
+          "reprojection_error_px": 1273.25,
+          "point_3d": [
+            -1.1372,
+            0.7207,
+            20.5052
+          ],
+          "depth_zc": 4.49,
+          "overlay_name": "overlay_OBJ_1_frame_00000.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_1_frame_00000.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00000.jpg"
+        },
+        {
+          "frame_id": "frame_00012.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00012.jpg",
+          "timestamp": 0.48,
+          "camera_id": 13,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.7666015625,
+          "bbox_2d": [
+            575.8,
+            295.1,
+            589.5,
+            315.2
+          ],
+          "pixel_center": [
+            582.7,
+            305.1
+          ],
+          "reprojected_point_2d": [
+            -690.0,
+            302.9
+          ],
+          "reprojection_error_px": 1272.68,
+          "point_3d": [
+            7.8824,
+            1.0691,
+            18.1719
+          ],
+          "depth_zc": 6.83,
+          "overlay_name": "overlay_OBJ_1_frame_00012.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_1_frame_00012.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00012.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_2",
+      "track_id": "2",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        12.526,
+        0.931,
+        17.831
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00000.jpg",
+          "x": -1.1097,
+          "y": 0.5772,
+          "z": 20.6653,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 26.1624,
+          "y": 1.2854,
+          "z": 14.9965,
+          "reprojection_error_px": 0.0
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.841,
+      "mean_reprojection_error_px": 0.0,
+      "reprojection_error": 0.0,
+      "evidence_count": 2,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00000.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00000.jpg",
+          "timestamp": 0.0,
+          "camera_id": 1,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.8974609375,
+          "bbox_2d": [
+            566.8,
+            328.0,
+            585.2,
+            352.5
+          ],
+          "pixel_center": [
+            576.0,
+            340.2
+          ],
+          "reprojected_point_2d": [
+            576.0,
+            340.3
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            -1.1097,
+            0.5772,
+            20.6653
+          ],
+          "depth_zc": 4.33,
+          "overlay_name": "overlay_OBJ_2_frame_00000.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_2_frame_00000.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00000.jpg"
+        },
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.8935546875,
+          "bbox_2d": [
+            554.5,
+            334.0,
+            574.5,
+            360.5
+          ],
+          "pixel_center": [
+            564.5,
+            347.2
+          ],
+          "reprojected_point_2d": [
+            564.5,
+            347.2
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            26.1624,
+            1.2854,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_2_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_2_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_3",
+      "track_id": "3",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "MOVING",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        8.063,
+        0.363,
+        18.402
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00000.jpg",
+          "x": -0.7068,
+          "y": 0.1928,
+          "z": 21.9403,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "timestamp": 0.48,
+          "frame_id": "frame_00012.jpg",
+          "x": 8.0626,
+          "y": 0.408,
+          "z": 18.4023,
+          "reprojection_error_px": 10.28
+        },
+        {
+          "timestamp": 0.96,
+          "frame_id": "frame_00024.jpg",
+          "x": 16.8325,
+          "y": 0.3635,
+          "z": 14.9965,
+          "reprojection_error_px": 0.0
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.876,
+      "mean_reprojection_error_px": 3.43,
+      "reprojection_error": 3.43,
+      "evidence_count": 3,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00000.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00000.jpg",
+          "timestamp": 0.0,
+          "camera_id": 1,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.896484375,
+          "bbox_2d": [
+            602.5,
+            431.6,
+            624.5,
+            459.4
+          ],
+          "pixel_center": [
+            613.5,
+            445.5
+          ],
+          "reprojected_point_2d": [
+            613.5,
+            445.5
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            -0.7068,
+            0.1928,
+            21.9403
+          ],
+          "depth_zc": 3.06,
+          "overlay_name": "overlay_OBJ_3_frame_00000.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_3_frame_00000.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00000.jpg"
+        },
+        {
+          "frame_id": "frame_00012.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00012.jpg",
+          "timestamp": 0.48,
+          "camera_id": 13,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.59619140625,
+          "bbox_2d": [
+            601.4,
+            436.0,
+            619.5,
+            458.5
+          ],
+          "pixel_center": [
+            610.5,
+            447.2
+          ],
+          "reprojected_point_2d": [
+            610.6,
+            457.5
+          ],
+          "reprojection_error_px": 10.28,
+          "point_3d": [
+            8.0626,
+            0.408,
+            18.4023
+          ],
+          "depth_zc": 6.6,
+          "overlay_name": "overlay_OBJ_3_frame_00012.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_3_frame_00012.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00012.jpg"
+        },
+        {
+          "frame_id": "frame_00024.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00024.jpg",
+          "timestamp": 0.96,
+          "camera_id": 25,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.59033203125,
+          "bbox_2d": [
+            591.5,
+            476.9,
+            618.5,
+            494.1
+          ],
+          "pixel_center": [
+            605.0,
+            485.5
+          ],
+          "reprojected_point_2d": [
+            605.0,
+            485.5
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            16.8325,
+            0.3635,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_3_frame_00024.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_3_frame_00024.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00024.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_4",
+      "track_id": "4",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "MOVING",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        7.84,
+        1.748,
+        18.026
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00000.jpg",
+          "x": -1.1844,
+          "y": 1.1931,
+          "z": 20.2624,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "timestamp": 0.48,
+          "frame_id": "frame_00012.jpg",
+          "x": 7.8405,
+          "y": 1.7476,
+          "z": 18.0265,
+          "reprojection_error_px": 0.08
+        },
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 26.2224,
+          "y": 2.3225,
+          "z": 14.9965,
+          "reprojection_error_px": 0.0
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.899,
+      "mean_reprojection_error_px": 0.03,
+      "reprojection_error": 0.03,
+      "evidence_count": 3,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00000.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00000.jpg",
+          "timestamp": 0.0,
+          "camera_id": 1,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.8427734375,
+          "bbox_2d": [
+            577.8,
+            153.6,
+            592.2,
+            170.9
+          ],
+          "pixel_center": [
+            585.0,
+            162.2
+          ],
+          "reprojected_point_2d": [
+            585.0,
+            162.2
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            -1.1844,
+            1.1931,
+            20.2624
+          ],
+          "depth_zc": 4.74,
+          "overlay_name": "overlay_OBJ_4_frame_00000.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_4_frame_00000.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00000.jpg"
+        },
+        {
+          "frame_id": "frame_00012.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00012.jpg",
+          "timestamp": 0.48,
+          "camera_id": 13,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.5078125,
+          "bbox_2d": [
+            575.8,
+            157.3,
+            587.2,
+            170.9
+          ],
+          "pixel_center": [
+            581.5,
+            164.1
+          ],
+          "reprojected_point_2d": [
+            581.5,
+            164.0
+          ],
+          "reprojection_error_px": 0.08,
+          "point_3d": [
+            7.8405,
+            1.7476,
+            18.0265
+          ],
+          "depth_zc": 6.97,
+          "overlay_name": "overlay_OBJ_4_frame_00012.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_4_frame_00012.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00012.jpg"
+        },
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.447509765625,
+          "bbox_2d": [
+            562.0,
+            186.1,
+            585.0,
+            197.4
+          ],
+          "pixel_center": [
+            573.5,
+            191.8
+          ],
+          "reprojected_point_2d": [
+            573.5,
+            191.7
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            26.2224,
+            2.3225,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_4_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_4_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_5",
+      "track_id": "5",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        12.615,
+        1.115,
+        17.866
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00000.jpg",
+          "x": -0.9963,
+          "y": 0.5486,
+          "z": 20.7364,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 26.2258,
+          "y": 1.6806,
+          "z": 14.9965,
+          "reprojection_error_px": 0.0
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.792,
+      "mean_reprojection_error_px": 0.0,
+      "reprojection_error": 0.0,
+      "evidence_count": 2,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00000.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00000.jpg",
+          "timestamp": 0.0,
+          "camera_id": 1,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.80078125,
+          "bbox_2d": [
+            598.5,
+            336.8,
+            620.5,
+            357.2
+          ],
+          "pixel_center": [
+            609.5,
+            347.0
+          ],
+          "reprojected_point_2d": [
+            609.5,
+            347.0
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            -0.9963,
+            0.5486,
+            20.7364
+          ],
+          "depth_zc": 4.26,
+          "overlay_name": "overlay_OBJ_5_frame_00000.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_5_frame_00000.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00000.jpg"
+        },
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.60400390625,
+          "bbox_2d": [
+            565.0,
+            279.2,
+            583.0,
+            296.8
+          ],
+          "pixel_center": [
+            574.0,
+            288.0
+          ],
+          "reprojected_point_2d": [
+            574.0,
+            288.0
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            26.2258,
+            1.6806,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_5_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_5_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_6",
+      "track_id": "6",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        12.7,
+        1.256,
+        17.749
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00000.jpg",
+          "x": -1.0466,
+          "y": 0.7572,
+          "z": 20.5019,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 26.4458,
+          "y": 1.7539,
+          "z": 14.9965,
+          "reprojection_error_px": 0.0
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.787,
+      "mean_reprojection_error_px": 0.0,
+      "reprojection_error": 0.0,
+      "evidence_count": 2,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00000.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00000.jpg",
+          "timestamp": 0.0,
+          "camera_id": 1,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.7890625,
+          "bbox_2d": [
+            600.8,
+            278.5,
+            621.2,
+            296.5
+          ],
+          "pixel_center": [
+            611.0,
+            287.5
+          ],
+          "reprojected_point_2d": [
+            611.0,
+            287.5
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            -1.0466,
+            0.7572,
+            20.5019
+          ],
+          "depth_zc": 4.5,
+          "overlay_name": "overlay_OBJ_6_frame_00000.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_6_frame_00000.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00000.jpg"
+        },
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.57177734375,
+          "bbox_2d": [
+            598.2,
+            269.6,
+            615.8,
+            284.4
+          ],
+          "pixel_center": [
+            607.0,
+            277.0
+          ],
+          "reprojected_point_2d": [
+            607.0,
+            277.0
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            26.4458,
+            1.7539,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_6_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_6_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_7",
+      "track_id": "7",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        -0.906,
+        0.247,
+        21.507
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00000.jpg",
+          "x": -0.9058,
+          "y": 0.2468,
+          "z": 21.5073,
+          "reprojection_error_px": 0.09
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.659,
+      "mean_reprojection_error_px": 0.09,
+      "reprojection_error": 0.09,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00000.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00000.jpg",
+          "timestamp": 0.0,
+          "camera_id": 1,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.708984375,
+          "bbox_2d": [
+            557.2,
+            415.4,
+            584.8,
+            452.6
+          ],
+          "pixel_center": [
+            571.0,
+            434.0
+          ],
+          "reprojected_point_2d": [
+            570.9,
+            433.9
+          ],
+          "reprojection_error_px": 0.09,
+          "point_3d": [
+            -0.9058,
+            0.2468,
+            21.5073
+          ],
+          "depth_zc": 3.49,
+          "overlay_name": "overlay_OBJ_7_frame_00000.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_7_frame_00000.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00000.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_8",
+      "track_id": "8",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        12.963,
+        -0.278,
+        19.253
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00000.jpg",
+          "x": -0.3331,
+          "y": -0.0129,
+          "z": 23.5085,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 26.2591,
+          "y": -0.5435,
+          "z": 14.9965,
+          "reprojection_error_px": 0.0
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.793,
+      "mean_reprojection_error_px": 0.0,
+      "reprojection_error": 0.0,
+      "evidence_count": 2,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00000.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00000.jpg",
+          "timestamp": 0.0,
+          "camera_id": 1,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.6943359375,
+          "bbox_2d": [
+            607.8,
+            535.2,
+            642.2,
+            570.8
+          ],
+          "pixel_center": [
+            625.0,
+            553.0
+          ],
+          "reprojected_point_2d": [
+            625.0,
+            553.0
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            -0.3331,
+            -0.0129,
+            23.5085
+          ],
+          "depth_zc": 1.49,
+          "overlay_name": "overlay_OBJ_8_frame_00000.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_8_frame_00000.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00000.jpg"
+        },
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.7158203125,
+          "bbox_2d": [
+            562.8,
+            597.0,
+            595.2,
+            646.0
+          ],
+          "pixel_center": [
+            579.0,
+            621.5
+          ],
+          "reprojected_point_2d": [
+            579.0,
+            621.5
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            26.2591,
+            -0.5435,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_8_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_8_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_9",
+      "track_id": "9",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "MOVING",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        16.892,
+        1.922,
+        14.996
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00000.jpg",
+          "x": -1.0419,
+          "y": 0.978,
+          "z": 20.2058,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "timestamp": 0.96,
+          "frame_id": "frame_00024.jpg",
+          "x": 16.8925,
+          "y": 1.9407,
+          "z": 14.9965,
+          "reprojection_error_px": 2.82
+        },
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 26.4558,
+          "y": 1.9223,
+          "z": 14.9965,
+          "reprojection_error_px": 1433.99
+        }
+      ],
+      "association_status": "LOW_CONFIDENCE",
+      "association_confidence": 0.538,
+      "mean_reprojection_error_px": 478.93,
+      "reprojection_error": 478.93,
+      "evidence_count": 3,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00000.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00000.jpg",
+          "timestamp": 0.0,
+          "camera_id": 1,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.56591796875,
+          "bbox_2d": [
+            628.2,
+            225.8,
+            639.8,
+            242.2
+          ],
+          "pixel_center": [
+            634.0,
+            234.0
+          ],
+          "reprojected_point_2d": [
+            634.0,
+            234.0
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            -1.0419,
+            0.978,
+            20.2058
+          ],
+          "depth_zc": 4.79,
+          "overlay_name": "overlay_OBJ_9_frame_00000.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_9_frame_00000.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00000.jpg"
+        },
+        {
+          "frame_id": "frame_00024.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00024.jpg",
+          "timestamp": 0.96,
+          "camera_id": 25,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.451416015625,
+          "bbox_2d": [
+            606.8,
+            240.1,
+            621.2,
+            257.9
+          ],
+          "pixel_center": [
+            614.0,
+            249.0
+          ],
+          "reprojected_point_2d": [
+            613.9,
+            251.8
+          ],
+          "reprojection_error_px": 2.82,
+          "point_3d": [
+            16.8925,
+            1.9407,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_9_frame_00024.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_9_frame_00024.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00024.jpg"
+        },
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.642578125,
+          "bbox_2d": [
+            600.0,
+            242.8,
+            617.0,
+            260.8
+          ],
+          "pixel_center": [
+            608.5,
+            251.8
+          ],
+          "reprojected_point_2d": [
+            -825.5,
+            251.8
+          ],
+          "reprojection_error_px": 1433.99,
+          "point_3d": [
+            26.4558,
+            1.9223,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_9_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_9_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_10",
+      "track_id": "10",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        8.996,
+        1.466,
+        16.198
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00000.jpg",
+          "x": -4.7733,
+          "y": 1.4591,
+          "z": 17.4004,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 22.7656,
+          "y": 1.4738,
+          "z": 14.9965,
+          "reprojection_error_px": 0.0
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.742,
+      "mean_reprojection_error_px": 0.0,
+      "reprojection_error": 0.0,
+      "evidence_count": 2,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00000.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00000.jpg",
+          "timestamp": 0.0,
+          "camera_id": 1,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.5234375,
+          "bbox_2d": [
+            0.6,
+            236.9,
+            35.1,
+            267.1
+          ],
+          "pixel_center": [
+            17.8,
+            252.0
+          ],
+          "reprojected_point_2d": [
+            17.8,
+            252.0
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            -4.7733,
+            1.4591,
+            17.4004
+          ],
+          "depth_zc": 7.6,
+          "overlay_name": "overlay_OBJ_10_frame_00000.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_10_frame_00000.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00000.jpg"
+        },
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.478515625,
+          "bbox_2d": [
+            30.2,
+            309.8,
+            80.1,
+            328.2
+          ],
+          "pixel_center": [
+            55.2,
+            319.0
+          ],
+          "reprojected_point_2d": [
+            55.2,
+            319.0
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            22.7656,
+            1.4738,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_10_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_10_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_11",
+      "track_id": "11",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "MOVING",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        16.723,
+        2.054,
+        14.996
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00000.jpg",
+          "x": -1.1054,
+          "y": 1.1078,
+          "z": 20.2215,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "timestamp": 0.96,
+          "frame_id": "frame_00024.jpg",
+          "x": 16.7225,
+          "y": 2.0541,
+          "z": 14.9965,
+          "reprojection_error_px": 0.1
+        },
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 26.2858,
+          "y": 2.1724,
+          "z": 14.9965,
+          "reprojection_error_px": 1433.94
+        }
+      ],
+      "association_status": "LOW_CONFIDENCE",
+      "association_confidence": 0.529,
+      "mean_reprojection_error_px": 478.01,
+      "reprojection_error": 478.01,
+      "evidence_count": 3,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00000.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00000.jpg",
+          "timestamp": 0.0,
+          "camera_id": 1,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.464599609375,
+          "bbox_2d": [
+            607.2,
+            185.2,
+            618.8,
+            199.3
+          ],
+          "pixel_center": [
+            613.0,
+            192.2
+          ],
+          "reprojected_point_2d": [
+            613.0,
+            192.3
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            -1.1054,
+            1.1078,
+            20.2215
+          ],
+          "depth_zc": 4.78,
+          "overlay_name": "overlay_OBJ_11_frame_00000.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_11_frame_00000.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00000.jpg"
+        },
+        {
+          "frame_id": "frame_00024.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00024.jpg",
+          "timestamp": 0.96,
+          "camera_id": 25,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.548828125,
+          "bbox_2d": [
+            580.5,
+            222.8,
+            596.5,
+            241.2
+          ],
+          "pixel_center": [
+            588.5,
+            232.0
+          ],
+          "reprojected_point_2d": [
+            588.6,
+            232.0
+          ],
+          "reprojection_error_px": 0.1,
+          "point_3d": [
+            16.7225,
+            2.0541,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_11_frame_00024.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_11_frame_00024.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00024.jpg"
+        },
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.537109375,
+          "bbox_2d": [
+            576.8,
+            206.7,
+            589.2,
+            221.8
+          ],
+          "pixel_center": [
+            583.0,
+            214.2
+          ],
+          "reprojected_point_2d": [
+            -850.8,
+            232.0
+          ],
+          "reprojection_error_px": 1433.94,
+          "point_3d": [
+            26.2858,
+            2.1724,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_11_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_11_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_12",
+      "track_id": "12",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        -0.615,
+        0.265,
+        21.598
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00000.jpg",
+          "x": -0.6146,
+          "y": 0.2654,
+          "z": 21.598,
+          "reprojection_error_px": 0.23
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.594,
+      "mean_reprojection_error_px": 0.23,
+      "reprojection_error": 0.23,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00000.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00000.jpg",
+          "timestamp": 0.0,
+          "camera_id": 1,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.45703125,
+          "bbox_2d": [
+            671.2,
+            409.8,
+            706.8,
+            436.2
+          ],
+          "pixel_center": [
+            689.0,
+            423.0
+          ],
+          "reprojected_point_2d": [
+            688.8,
+            423.2
+          ],
+          "reprojection_error_px": 0.23,
+          "point_3d": [
+            -0.6146,
+            0.2654,
+            21.598
+          ],
+          "depth_zc": 3.4,
+          "overlay_name": "overlay_OBJ_12_frame_00000.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_12_frame_00000.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00000.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_13",
+      "track_id": "13",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        12.708,
+        0.737,
+        17.93
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00000.jpg",
+          "x": -0.9406,
+          "y": 0.4606,
+          "z": 20.8626,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 26.3558,
+          "y": 1.0137,
+          "z": 14.9965,
+          "reprojection_error_px": 0.0
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.754,
+      "mean_reprojection_error_px": 0.0,
+      "reprojection_error": 0.0,
+      "evidence_count": 2,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00000.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00000.jpg",
+          "timestamp": 0.0,
+          "camera_id": 1,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.453125,
+          "bbox_2d": [
+            610.5,
+            365.2,
+            627.5,
+            380.8
+          ],
+          "pixel_center": [
+            619.0,
+            373.0
+          ],
+          "reprojected_point_2d": [
+            619.0,
+            373.0
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            -0.9406,
+            0.4606,
+            20.8626
+          ],
+          "depth_zc": 4.14,
+          "overlay_name": "overlay_OBJ_13_frame_00000.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_13_frame_00000.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00000.jpg"
+        },
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.64404296875,
+          "bbox_2d": [
+            582.5,
+            376.4,
+            604.5,
+            399.6
+          ],
+          "pixel_center": [
+            593.5,
+            388.0
+          ],
+          "reprojected_point_2d": [
+            593.5,
+            388.0
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            26.3558,
+            1.0137,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_13_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_13_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_14",
+      "track_id": "14",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        12.666,
+        1.592,
+        17.578
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00000.jpg",
+          "x": -1.1228,
+          "y": 1.2131,
+          "z": 20.1605,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 26.4558,
+          "y": 1.9707,
+          "z": 14.9965,
+          "reprojection_error_px": 0.0
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.734,
+      "mean_reprojection_error_px": 0.0,
+      "reprojection_error": 0.0,
+      "evidence_count": 2,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00000.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00000.jpg",
+          "timestamp": 0.0,
+          "camera_id": 1,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.3720703125,
+          "bbox_2d": [
+            607.0,
+            157.8,
+            617.0,
+            170.2
+          ],
+          "pixel_center": [
+            612.0,
+            164.0
+          ],
+          "reprojected_point_2d": [
+            612.0,
+            164.0
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            -1.1228,
+            1.2131,
+            20.1605
+          ],
+          "depth_zc": 4.84,
+          "overlay_name": "overlay_OBJ_14_frame_00000.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_14_frame_00000.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00000.jpg"
+        },
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.56982421875,
+          "bbox_2d": [
+            600.0,
+            237.5,
+            617.0,
+            251.5
+          ],
+          "pixel_center": [
+            608.5,
+            244.5
+          ],
+          "reprojected_point_2d": [
+            608.5,
+            244.5
+          ],
+          "reprojection_error_px": 0.0,
+          "point_3d": [
+            26.4558,
+            1.9707,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_14_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_14_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00024_029",
+      "track_id": "U00024_029",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        16.799,
+        2.472,
+        14.996
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.96,
+          "frame_id": "frame_00024.jpg",
+          "x": 16.7992,
+          "y": 2.4717,
+          "z": 14.9965,
+          "reprojection_error_px": 0.05
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.595,
+      "mean_reprojection_error_px": 0.05,
+      "reprojection_error": 0.05,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00024.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00024.jpg",
+          "timestamp": 0.96,
+          "camera_id": 25,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.44921875,
+          "bbox_2d": [
+            586.8,
+            155.9,
+            613.2,
+            182.9
+          ],
+          "pixel_center": [
+            600.0,
+            169.4
+          ],
+          "reprojected_point_2d": [
+            600.0,
+            169.3
+          ],
+          "reprojection_error_px": 0.05,
+          "point_3d": [
+            16.7992,
+            2.4717,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_U00024_029_frame_00024.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00024_029_frame_00024.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00024.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00024_030",
+      "track_id": "U00024_030",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        17.132,
+        1.389,
+        19.305
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.96,
+          "frame_id": "frame_00024.jpg",
+          "x": 17.1317,
+          "y": 1.3887,
+          "z": 19.3048,
+          "reprojection_error_px": 0.12
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.578,
+      "mean_reprojection_error_px": 0.12,
+      "reprojection_error": 0.12,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00024.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00024.jpg",
+          "timestamp": 0.96,
+          "camera_id": 25,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.385009765625,
+          "bbox_2d": [
+            391.2,
+            165.2,
+            439.2,
+            183.2
+          ],
+          "pixel_center": [
+            415.2,
+            174.2
+          ],
+          "reprojected_point_2d": [
+            415.3,
+            174.2
+          ],
+          "reprojection_error_px": 0.12,
+          "point_3d": [
+            17.1317,
+            1.3887,
+            19.3048
+          ],
+          "depth_zc": 5.7,
+          "overlay_name": "overlay_OBJ_U00024_030_frame_00024.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00024_030_frame_00024.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00024.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00036_042",
+      "track_id": "U00036_042",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        24.448,
+        2.106,
+        14.996
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 24.4485,
+          "y": 2.1057,
+          "z": 14.9965,
+          "reprojection_error_px": 0.05
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.623,
+      "mean_reprojection_error_px": 0.05,
+      "reprojection_error": 0.05,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.56201171875,
+          "bbox_2d": [
+            297.9,
+            215.9,
+            317.1,
+            232.6
+          ],
+          "pixel_center": [
+            307.5,
+            224.2
+          ],
+          "reprojected_point_2d": [
+            307.5,
+            224.2
+          ],
+          "reprojection_error_px": 0.05,
+          "point_3d": [
+            24.4485,
+            2.1057,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_U00036_042_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00036_042_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00036_044",
+      "track_id": "U00036_044",
+      "class": "awning-tricycle",
+      "class_name": "awning-tricycle",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        27.563,
+        -0.203,
+        14.996
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 27.5629,
+          "y": -0.2034,
+          "z": 14.9965,
+          "reprojection_error_px": 0.07
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.609,
+      "mean_reprojection_error_px": 0.07,
+      "reprojection_error": 0.07,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "awning-tricycle",
+          "category": "vehicle",
+          "confidence": 0.505859375,
+          "bbox_2d": [
+            702.0,
+            543.5,
+            847.0,
+            597.5
+          ],
+          "pixel_center": [
+            774.5,
+            570.5
+          ],
+          "reprojected_point_2d": [
+            774.5,
+            570.4
+          ],
+          "reprojection_error_px": 0.07,
+          "point_3d": [
+            27.5629,
+            -0.2034,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_U00036_044_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00036_044_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00036_046",
+      "track_id": "U00036_046",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        26.413,
+        1.534,
+        14.996
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 26.4125,
+          "y": 1.5339,
+          "z": 14.9965,
+          "reprojection_error_px": 0.09
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.595,
+      "mean_reprojection_error_px": 0.09,
+      "reprojection_error": 0.09,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.453125,
+          "bbox_2d": [
+            594.5,
+            302.6,
+            609.5,
+            317.4
+          ],
+          "pixel_center": [
+            602.0,
+            310.0
+          ],
+          "reprojected_point_2d": [
+            602.1,
+            310.0
+          ],
+          "reprojection_error_px": 0.09,
+          "point_3d": [
+            26.4125,
+            1.5339,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_U00036_046_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00036_046_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00036_048",
+      "track_id": "U00036_048",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        27.019,
+        -0.694,
+        14.996
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 27.0194,
+          "y": -0.6936,
+          "z": 14.9965,
+          "reprojection_error_px": 0.07
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.594,
+      "mean_reprojection_error_px": 0.07,
+      "reprojection_error": 0.07,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.445556640625,
+          "bbox_2d": [
+            672.2,
+            615.5,
+            713.8,
+            672.5
+          ],
+          "pixel_center": [
+            693.0,
+            644.0
+          ],
+          "reprojected_point_2d": [
+            693.0,
+            644.1
+          ],
+          "reprojection_error_px": 0.07,
+          "point_3d": [
+            27.0194,
+            -0.6936,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_U00036_048_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00036_048_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00036_049",
+      "track_id": "U00036_049",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        26.459,
+        1.987,
+        14.996
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 26.4592,
+          "y": 1.9874,
+          "z": 14.9965,
+          "reprojection_error_px": 0.07
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.583,
+      "mean_reprojection_error_px": 0.07,
+      "reprojection_error": 0.07,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.40185546875,
+          "bbox_2d": [
+            599.8,
+            233.4,
+            618.2,
+            250.6
+          ],
+          "pixel_center": [
+            609.0,
+            242.0
+          ],
+          "reprojected_point_2d": [
+            609.0,
+            242.1
+          ],
+          "reprojection_error_px": 0.07,
+          "point_3d": [
+            26.4592,
+            1.9874,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_U00036_049_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00036_049_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00036_050",
+      "track_id": "U00036_050",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        27.106,
+        -0.97,
+        14.996
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 27.1061,
+          "y": -0.9703,
+          "z": 14.9965,
+          "reprojection_error_px": 0.06
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.571,
+      "mean_reprojection_error_px": 0.06,
+      "reprojection_error": 0.06,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.355712890625,
+          "bbox_2d": [
+            683.2,
+            674.0,
+            728.8,
+            697.0
+          ],
+          "pixel_center": [
+            706.0,
+            685.5
+          ],
+          "reprojected_point_2d": [
+            706.0,
+            685.4
+          ],
+          "reprojection_error_px": 0.06,
+          "point_3d": [
+            27.1061,
+            -0.9703,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_U00036_050_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00036_050_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00036_051",
+      "track_id": "U00036_051",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        24.805,
+        2.298,
+        14.996
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 1.44,
+          "frame_id": "frame_00036.jpg",
+          "x": 24.8053,
+          "y": 2.2983,
+          "z": 14.9965,
+          "reprojection_error_px": 0.04
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.571,
+      "mean_reprojection_error_px": 0.04,
+      "reprojection_error": 0.04,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00036.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00036.jpg",
+          "timestamp": 1.44,
+          "camera_id": 37,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.35205078125,
+          "bbox_2d": [
+            351.9,
+            189.8,
+            370.1,
+            201.0
+          ],
+          "pixel_center": [
+            361.0,
+            195.4
+          ],
+          "reprojected_point_2d": [
+            361.0,
+            195.4
+          ],
+          "reprojection_error_px": 0.04,
+          "point_3d": [
+            24.8053,
+            2.2983,
+            14.9965
+          ],
+          "depth_zc": 10.0,
+          "overlay_name": "overlay_OBJ_U00036_051_frame_00036.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00036_051_frame_00036.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00036.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00072_068",
+      "track_id": "U00072_068",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        11.473,
+        -1.626,
+        10.792
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00020.jpg",
+          "x": 11.4725,
+          "y": -1.6256,
+          "z": 10.7923,
+          "reprojection_error_px": 0.09
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.632,
+      "mean_reprojection_error_px": 0.09,
+      "reprojection_error": 0.09,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00020.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00020.jpg",
+          "timestamp": 0.0,
+          "camera_id": 21,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.599,
+          "bbox_2d": [
+            467.0,
+            696.6,
+            497.0,
+            726.6
+          ],
+          "pixel_center": [
+            482.0,
+            711.6
+          ],
+          "reprojected_point_2d": [
+            482.1,
+            711.7
+          ],
+          "reprojection_error_px": 0.09,
+          "point_3d": [
+            11.4725,
+            -1.6256,
+            10.7923
+          ],
+          "depth_zc": 14.21,
+          "overlay_name": "overlay_OBJ_U00072_068_frame_00020.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00072_068_frame_00020.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00020.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00072_073",
+      "track_id": "U00072_073",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        17.213,
+        1.069,
+        10.087
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00020.jpg",
+          "x": 17.2129,
+          "y": 1.0687,
+          "z": 10.0874,
+          "reprojection_error_px": 0.02
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.584,
+      "mean_reprojection_error_px": 0.02,
+      "reprojection_error": 0.02,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00020.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00020.jpg",
+          "timestamp": 0.0,
+          "camera_id": 21,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.405,
+          "bbox_2d": [
+            1067.0,
+            417.5,
+            1097.0,
+            447.5
+          ],
+          "pixel_center": [
+            1082.0,
+            432.5
+          ],
+          "reprojected_point_2d": [
+            1082.0,
+            432.5
+          ],
+          "reprojection_error_px": 0.02,
+          "point_3d": [
+            17.2129,
+            1.0687,
+            10.0874
+          ],
+          "depth_zc": 14.91,
+          "overlay_name": "overlay_OBJ_U00072_073_frame_00020.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00072_073_frame_00020.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00020.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00072_076",
+      "track_id": "U00072_076",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        11.638,
+        -0.296,
+        10.651
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00020.jpg",
+          "x": 11.638,
+          "y": -0.2965,
+          "z": 10.6513,
+          "reprojection_error_px": 0.06
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.624,
+      "mean_reprojection_error_px": 0.06,
+      "reprojection_error": 0.06,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00020.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00020.jpg",
+          "timestamp": 0.0,
+          "camera_id": 21,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.565,
+          "bbox_2d": [
+            489.0,
+            556.0,
+            519.0,
+            586.0
+          ],
+          "pixel_center": [
+            504.0,
+            571.0
+          ],
+          "reprojected_point_2d": [
+            504.0,
+            570.9
+          ],
+          "reprojection_error_px": 0.06,
+          "point_3d": [
+            11.638,
+            -0.2965,
+            10.6513
+          ],
+          "depth_zc": 14.35,
+          "overlay_name": "overlay_OBJ_U00072_076_frame_00020.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00072_076_frame_00020.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00020.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00084_087",
+      "track_id": "U00084_087",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        11.73,
+        1.211,
+        10.672
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00020.jpg",
+          "x": 11.7301,
+          "y": 1.2107,
+          "z": 10.6716,
+          "reprojection_error_px": 0.03
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.683,
+      "mean_reprojection_error_px": 0.03,
+      "reprojection_error": 0.03,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00020.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00020.jpg",
+          "timestamp": 0.0,
+          "camera_id": 21,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.802,
+          "bbox_2d": [
+            498.0,
+            398.2,
+            528.0,
+            428.2
+          ],
+          "pixel_center": [
+            513.0,
+            413.2
+          ],
+          "reprojected_point_2d": [
+            513.0,
+            413.2
+          ],
+          "reprojection_error_px": 0.03,
+          "point_3d": [
+            11.7301,
+            1.2107,
+            10.6716
+          ],
+          "depth_zc": 14.33,
+          "overlay_name": "overlay_OBJ_U00084_087_frame_00020.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00084_087_frame_00020.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00020.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00084_091",
+      "track_id": "U00084_091",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        11.249,
+        0.725,
+        10.791
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00020.jpg",
+          "x": 11.2493,
+          "y": 0.7247,
+          "z": 10.7906,
+          "reprojection_error_px": 0.06
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.686,
+      "mean_reprojection_error_px": 0.06,
+      "reprojection_error": 0.06,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00020.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00020.jpg",
+          "timestamp": 0.0,
+          "camera_id": 21,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.816,
+          "bbox_2d": [
+            443.5,
+            448.5,
+            473.5,
+            478.5
+          ],
+          "pixel_center": [
+            458.5,
+            463.5
+          ],
+          "reprojected_point_2d": [
+            458.5,
+            463.5
+          ],
+          "reprojection_error_px": 0.06,
+          "point_3d": [
+            11.2493,
+            0.7247,
+            10.7906
+          ],
+          "depth_zc": 14.21,
+          "overlay_name": "overlay_OBJ_U00084_091_frame_00020.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00084_091_frame_00020.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00020.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00084_094",
+      "track_id": "U00084_094",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        8.219,
+        1.511,
+        12.265
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00020.jpg",
+          "x": 8.2187,
+          "y": 1.5112,
+          "z": 12.2655,
+          "reprojection_error_px": 0.11
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.626,
+      "mean_reprojection_error_px": 0.11,
+      "reprojection_error": 0.11,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00020.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00020.jpg",
+          "timestamp": 0.0,
+          "camera_id": 21,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.576,
+          "bbox_2d": [
+            28.4,
+            347.0,
+            58.4,
+            377.0
+          ],
+          "pixel_center": [
+            43.4,
+            362.0
+          ],
+          "reprojected_point_2d": [
+            43.5,
+            362.0
+          ],
+          "reprojection_error_px": 0.11,
+          "point_3d": [
+            8.2187,
+            1.5112,
+            12.2655
+          ],
+          "depth_zc": 12.73,
+          "overlay_name": "overlay_OBJ_U00084_094_frame_00020.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00084_094_frame_00020.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00020.jpg"
+        }
+      ]
+    },
+    {
+      "object_id": "OBJ_U00096_125",
+      "track_id": "U00096_125",
+      "class": "van",
+      "class_name": "van",
+      "category": "vehicle",
+      "motion_state": "STATIC",
+      "coordinate_system": "LOCAL_ARBITRARY",
+      "position_3d": [
+        8.04,
+        1.236,
+        12.346
+      ],
+      "trajectory_3d": [
+        {
+          "timestamp": 0.0,
+          "frame_id": "frame_00020.jpg",
+          "x": 8.0405,
+          "y": 1.2359,
+          "z": 12.3462,
+          "reprojection_error_px": 0.08
+        }
+      ],
+      "association_status": "VALID",
+      "association_confidence": 0.582,
+      "mean_reprojection_error_px": 0.08,
+      "reprojection_error": 0.08,
+      "evidence_count": 1,
+      "rejected_count": 0,
+      "association_method": "SPARSE_POINT_CLOUD_FALLBACK",
+      "observations": [
+        {
+          "frame_id": "frame_00020.jpg",
+          "frame_path": "C:\\Users\\kc889\\OneDrive\\Desktop\\Sih\\data\\missions\\aae53e06-76a2-4b8f-aded-f5ad48ac763a\\reconstruction\\frames\\frame_00020.jpg",
+          "timestamp": 0.0,
+          "camera_id": 21,
+          "class": "van",
+          "category": "vehicle",
+          "confidence": 0.401,
+          "bbox_2d": [
+            1.5,
+            378.5,
+            31.5,
+            408.5
+          ],
+          "pixel_center": [
+            16.5,
+            393.5
+          ],
+          "reprojected_point_2d": [
+            16.4,
+            393.5
+          ],
+          "reprojection_error_px": 0.08,
+          "point_3d": [
+            8.0405,
+            1.2359,
+            12.3462
+          ],
+          "depth_zc": 12.65,
+          "overlay_name": "overlay_OBJ_U00096_125_frame_00020.jpg",
+          "overlay_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/overlays/overlay_OBJ_U00096_125_frame_00020.jpg",
+          "frame_url": "/api/missions/aae53e06-76a2-4b8f-aded-f5ad48ac763a/evidence/frames/frame_00020.jpg"
+        }
+      ]
+    }
+  ]
+}

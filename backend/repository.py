@@ -66,11 +66,13 @@ class MissionRepository:
                         Mission.organization_name == org,
                         Mission.owner_id == uid,
                         Mission.created_by == email,
+                        Mission.created_by == "demo_public",
                     ))
                 elif uid or email:
                     query = query.where(or_(
                         Mission.owner_id == uid,
                         Mission.created_by == email,
+                        Mission.created_by == "demo_public",
                     ))
         missions = self.session.scalars(query).all()
         return [_payload(mission) for mission in missions]

@@ -59,6 +59,7 @@ database.db
 # 3D Pointclouds and Meshes
 *.ply
 *.obj
+!backend/demo_seed/**/*.ply
 
 # Partial and archive files
 *.part
@@ -68,6 +69,7 @@ database.db
 
 # Video files (all video assets strictly ignored, never bundled)
 *.mp4
+!backend/demo_seed/**/*.mp4
 *.mov
 *.avi
 *.mkv
