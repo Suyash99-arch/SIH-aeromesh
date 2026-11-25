@@ -1,9 +1,3 @@
-databases:
-  - name: aeromesh-postgres
-    plan: free
-    databaseName: aeromesh
-    user: aeromesh
-
 services:
   - type: web
     name: hexaspark-aeromesh-api
@@ -15,12 +9,10 @@ services:
     envVars:
       - key: PORT
         value: "8000"
-      - key: DATABASE_URL
-        fromDatabase:
-          name: aeromesh-postgres
-          property: connectionString
       - key: ENVIRONMENT
         value: "production"
+      - key: DEMO_SEED
+        value: "true"
       - key: SECRET_KEY
         generateValue: true
       - key: ALLOWED_ORIGINS

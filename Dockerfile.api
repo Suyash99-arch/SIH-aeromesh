@@ -68,6 +68,7 @@ USER aeromesh
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
+    AEROMESH_DATA_DIR=/app/data \
     OBJECT_STORAGE_ROOT=/app/data/objects \
     PORT=8000 \
     PIPELINE_ENABLED=false \

@@ -300,7 +300,7 @@ is_production = is_production_mode()
 database_migration_error_summary: Optional[str] = None
 
 raw_db_url = os.getenv("DATABASE_URL", "").strip()
-if is_production:
+if is_production and raw_db_url and not raw_db_url.lower().startswith("sqlite"):
     is_valid, error_msg = validate_production_database_url(raw_db_url)
     if not is_valid:
         logger.critical("PRODUCTION STARTUP HALTED: %s", error_msg)
@@ -319,10 +319,6 @@ if configured_engine is not None:
             logger.info("Database storage and migrations successfully initialized")
         else:
             logger.error("Database connection check failed after Alembic completed; API will continue with database unavailable")
-else:
-    if is_production:
-        logger.critical("PRODUCTION STARTUP HALTED: DATABASE_URL is missing. Production requires a PostgreSQL database (e.g. Render Postgres).")
-        raise RuntimeError("PRODUCTION STARTUP HALTED: DATABASE_URL is missing. Production requires a PostgreSQL database (e.g. Render Postgres).")
 
 # Alembic's logging.config.fileConfig runs during import-time migrations and
 # otherwise disables existing loggers, lowers root to WARN, and switches it to
@@ -1292,6 +1288,19 @@ def get_git_commit() -> str:
     commit = os.getenv("RENDER_GIT_COMMIT") or os.getenv("GIT_COMMIT")
     if commit:
         return commit[:8]
+    try:
+        import subprocess
+        out = subprocess.check_output(
+            ["git", "rev-parse", "--short=8", "HEAD"],
+            cwd=str(Path(__file__).resolve().parent.parent),
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        )
+        resolved = out.decode("utf-8", errors="ignore").strip()
+        if resolved:
+            return resolved[:8]
+    except Exception:
+        pass
     return "unknown"
 
 _detected_compute_device = None
@@ -1444,21 +1453,24 @@ async def startup_hardware_detection():
     except OSError:
         logger.exception("Unable to clean stale partial upload sessions")
 
-    # 1. Production Mode Check: Strictly enforce PostgreSQL
+    # 1. Production Mode Check: Validate DATABASE_URL only if explicitly provided as non-SQLite
     if is_production_mode():
         raw_url = os.getenv("DATABASE_URL", "").strip()
-        is_valid, err_msg = validate_production_database_url(raw_url)
-        if not is_valid:
-            logger.critical("PRODUCTION STARTUP HALTED: %s", err_msg)
-            raise RuntimeError(f"PRODUCTION STARTUP HALTED: {err_msg}")
+        if raw_url and not raw_url.lower().startswith("sqlite"):
+            is_valid, err_msg = validate_production_database_url(raw_url)
+            if not is_valid:
+                logger.critical("PRODUCTION STARTUP HALTED: %s", err_msg)
+                raise RuntimeError(f"PRODUCTION STARTUP HALTED: {err_msg}")
         engine = get_configured_engine()
         if engine is None or not check_database(engine):
             if database_migration_error_summary:
-                logger.warning("PostgreSQL is unavailable after a migration failure; continuing in degraded mode")
-            else:
+                logger.warning("Database is unavailable after a migration failure; continuing in degraded mode")
+            elif raw_url and "postgres" in raw_url.lower():
                 masked = mask_database_url(raw_url)
                 logger.critical("PRODUCTION STARTUP HALTED: Active PostgreSQL connection required at %s.", masked)
                 raise RuntimeError(f"PRODUCTION STARTUP HALTED: Active PostgreSQL connection required at {masked}.")
+            else:
+                logger.warning("Database connection check failed at startup; continuing with local storage")
 
     # Keep lightweight profiles free of ML imports and model downloads at startup.
     if is_lightweight_profile():
@@ -1650,16 +1662,13 @@ async def estimate_system_eta(
 async def health():
     database_engine = get_configured_engine()
     db_url = (get_database_url() or "").lower()
+    db_dialect = "postgres" if "postgres" in db_url else ("sqlite" if "sqlite" in db_url else "unknown")
     if database_migration_error_summary:
         db_status = "migration_failed"
     elif database_engine is None:
         db_status = "json_fallback"
     elif not check_database(database_engine):
         db_status = "db_unreachable"
-    elif "postgres" in db_url:
-        db_status = "ok"
-    elif "sqlite" in db_url:
-        db_status = "sqlite_configured"
     else:
         db_status = "ok"
 
@@ -1689,8 +1698,10 @@ async def health():
         "version": fastapi_app.version,
         "git_commit": git_commit,
         "db": db_status,
+        "db_dialect": db_dialect,
         **({"db_error": database_migration_error_summary} if database_migration_error_summary else {}),
-        "demo_missions": _seeded_demo_missions,
+        "demo_missions": len(_seeded_demo_missions),
+        "demo_mission_ids": _seeded_demo_missions,
         "storage": storage_status,
         "pipeline_enabled": pipeline_on,
         "pipeline_mode": pipeline_mode,

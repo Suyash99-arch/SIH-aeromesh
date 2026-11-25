@@ -107,12 +107,11 @@ def validate_production_database_url(url: str | None) -> tuple[bool, str]:
 def get_database_url() -> str | None:
     raw = os.getenv("DATABASE_URL", "").strip()
     if not raw:
-        if os.getenv("ENVIRONMENT", "development").lower() != "production":
-            data_dir = Path(__file__).resolve().parent.parent / "data"
-            data_dir.mkdir(parents=True, exist_ok=True)
-            db_file = data_dir / "aeromesh.db"
-            return f"sqlite:///{db_file.as_posix()}"
-        return None
+        env_data_dir = os.getenv("AEROMESH_DATA_DIR", "").strip()
+        data_dir = Path(env_data_dir) if env_data_dir else (Path(__file__).resolve().parent.parent / "data")
+        data_dir.mkdir(parents=True, exist_ok=True)
+        db_file = data_dir / "aeromesh.db"
+        return f"sqlite:///{db_file.as_posix()}"
     return normalize_database_url(raw)
 
 

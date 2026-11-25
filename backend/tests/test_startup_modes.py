@@ -36,27 +36,31 @@ def test_mode_local_all_in_one(monkeypatch):
     health_resp = client.get("/api/v1/health")
     assert health_resp.status_code == 200
     data = health_resp.json()
-    assert data["db"] in ("json_fallback", "sqlite_configured")
+    assert data["db"] in ("ok", "json_fallback", "sqlite_configured")
     assert data["pipeline_enabled"] is True
 
 
-def test_mode_production_api(monkeypatch):
+def test_mode_production_api(monkeypatch, tmp_path):
     """
     Mode 2: Production API Gateway.
-    ENVIRONMENT=production requires active PostgreSQL database.
-    Must refuse to start if missing, invalid scheme, or unreachable (without leaking passwords).
+    ENVIRONMENT=production runs cleanly on SQLite when DATABASE_URL is unset,
+    and still refuses invalid explicit DATABASE_URL schemes.
     """
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("PIPELINE_ENABLED", "false")
+    monkeypatch.setenv("AEROMESH_DATA_DIR", str(tmp_path))
     monkeypatch.delenv("ROLE", raising=False)
     monkeypatch.delenv("AEROMESH_ROLE", raising=False)
     monkeypatch.delenv("PROFILE", raising=False)
     monkeypatch.delenv("WORKER_URL", raising=False)
 
-    # 1. Missing DATABASE_URL
+    # 1. Missing DATABASE_URL -> falls back to SQLite at AEROMESH_DATA_DIR/aeromesh.db
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    with pytest.raises(RuntimeError, match="PRODUCTION STARTUP HALTED: DATABASE_URL is missing"):
-        asyncio.run(main.startup_hardware_detection())
+    asyncio.run(main.startup_hardware_detection())
+    client = TestClient(main.app)
+    resp = client.get("/api/v1/health")
+    assert resp.status_code == 200
+    assert resp.json()["db"] == "ok"
 
     # 2. Bad Scheme (MySQL)
     monkeypatch.setenv("DATABASE_URL", "mysql://admin:secretpass@127.0.0.1:3306/db")
