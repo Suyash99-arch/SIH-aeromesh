@@ -853,6 +853,7 @@ export default function MissionAnalysisWorkspace({ mission, notice }) {
         {/* Primary 3D Reconstruction Viewer */}
         <Suspense fallback={<div className="reconstruction-viewer-loading" role="status">{t("processing.loading3d", "Loading 3D viewer…")}</div>}>
         <ReconstructionViewer
+          key={mission?.id || "default"}
           mission={mission}
           meshUrl={
             reconstructionMeta?.mesh_url

@@ -16,7 +16,7 @@ import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { apiFetch, resolveAssetUrl, fetchArtifactsStatus, getAuthHeaders } from "../../api/missions.js";
 import ErrorBoundary from "../common/ErrorBoundary";
 import { useUI } from "../../context/UIContext";
-import { attachWebGLContextHandlers } from "./webglLifecycle.js";
+import { attachWebGLContextHandlers, releaseWebGLRenderer } from "./webglLifecycle.js";
 
 // Global cache for downloaded ArrayBuffers and bounds to eliminate redundant network transfers
 // without holding live GPU-bound BufferGeometry instances across mission switches.
@@ -1534,7 +1534,7 @@ function Scene({
  * permanent context termination, and handles clean disposal on unmount.
  */
 function RendererLifecycleManager({ onContextLost, onContextRestored }) {
-  const { gl, scene } = useThree();
+  const { gl, scene, controls } = useThree();
 
   useEffect(() => {
     const domEl = gl.domElement;
@@ -1566,14 +1566,25 @@ function RendererLifecycleManager({ onContextLost, onContextRestored }) {
 
     return () => {
       detachContextHandlers();
+      try {
+        controls?.dispose?.();
+      } catch {
+        /* ignore */
+      }
       disposeThreeResource(scene);
       try {
         gl.renderLists?.dispose?.();
       } catch {
         /* renderer may already be disposed by React Three Fiber */
       }
+      releaseWebGLRenderer(gl);
+      try {
+        domEl.remove?.();
+      } catch {
+        /* ignore */
+      }
     };
-  }, [gl, scene, onContextLost, onContextRestored]);
+  }, [gl, scene, controls, onContextLost, onContextRestored]);
 
   return null;
 }
@@ -1964,7 +1975,7 @@ export default function ReconstructionViewer({
             </Suspense>
           </Canvas>
         </WebGLBoundary>
-        {contextUnavailable && <div role="status" className="reconstruction-webgl-error" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", background: "var(--surface, #111827)", color: "var(--text, #e5e7eb)" }}>3D preview paused. Restoring graphics…</div>}
+        {contextUnavailable && <div role="status" className="reconstruction-webgl-error" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", background: "var(--surface, #111827)", color: "var(--text, #e5e7eb)" }}>Reloading 3D view…</div>}
 
         {/* Tier 4 Honest Warning Banner */}
         {(tierUsed === 4 || qualityLabel === "Geometric Proxy") && (
