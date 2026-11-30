@@ -46,9 +46,11 @@ def test_demo_seed_and_light_mode_endpoints(tmp_path, monkeypatch):
 def test_cold_start_production_sqlite_demo_seed(tmp_path, monkeypatch):
     """Simulate a Render cold start: empty temp dir, DATABASE_URL unset, ENVIRONMENT=production, DEMO_SEED=true."""
     import asyncio
-    from backend import main
-    from backend.database import get_configured_engine, run_database_migrations
+    from backend import database, main
+    from backend.database import run_database_migrations
 
+    monkeypatch.setattr(database, "_cached_engine", None)
+    monkeypatch.setattr(database, "_cached_db_url", None)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("DEMO_SEED", "true")
