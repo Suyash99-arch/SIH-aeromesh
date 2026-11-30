@@ -2032,7 +2032,11 @@ export default function ReconstructionViewer({
               pointerEvents: "auto",
             }}
           >
-            {mission?.status === "failed" || mission?.processing?.status === "failed" || mission?.status === "RECONSTRUCTION_FAILED" || (mission?.reconstruction?.registered_cameras || 0) < 3 ? (
+            {!mission ? (
+              <div style={{ color: "#94a3b8", fontSize: "13px", maxWidth: "380px", lineHeight: 1.5 }}>
+                {t("reconstruction.noActiveMission", "Select or create a mission to inspect its 3D reconstruction.")}
+              </div>
+            ) : mission?.status === "failed" || mission?.processing?.status === "failed" || mission?.status === "RECONSTRUCTION_FAILED" || (mission?.reconstruction?.registered_cameras || 0) < 3 ? (
               <>
                 <svg
                   width="40"

@@ -1298,6 +1298,33 @@
   color: #ffffff;
 }
 
+:root[data-theme="light"] .view-filters-sidebar {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme="light"] .sidebar-section-header {
+  color: #334155;
+}
+
+:root[data-theme="light"] .filter-item {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .filter-item:hover {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .inspector-panel,
+:root[data-theme="light"] .object-item-card {
+  color: #0f172a;
+}
+
 .filter-item input[type="checkbox"] {
   cursor: pointer;
   accent-color: #38bdf8;
