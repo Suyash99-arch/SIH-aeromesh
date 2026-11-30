@@ -28,6 +28,32 @@ CLASS_CONFIDENCE_THRESHOLDS: dict[str, float] = {
 }
 
 
+def _is_surrounded_by_sky(frame: Any, x1: float, y1: float, x2: float, y2: float) -> bool:
+    """Return True if >= 65% of the expanded ring around a bbox consists of open sky pixels."""
+    import cv2
+    import numpy as np
+
+    h, w = frame.shape[:2]
+    pad = max(6, int(0.35 * max(x2 - x1, y2 - y1)))
+    rx1, ry1 = max(0, int(x1) - pad), max(0, int(y1) - pad)
+    rx2, ry2 = min(w, int(x2) + pad), min(h, int(y2) + pad)
+    if rx2 - rx1 < 8 or ry2 - ry1 < 8:
+        return False
+    patch = frame[ry1:ry2, rx1:rx2]
+    mask = np.ones((ry2 - ry1, rx2 - rx1), dtype=bool)
+    ix1, iy1 = max(0, int(x1) - rx1), max(0, int(y1) - ry1)
+    ix2, iy2 = max(0, int(x2) - rx1), max(0, int(y2) - ry1)
+    mask[iy1:iy2, ix1:ix2] = False
+    ring_bgr = patch[mask]
+    if len(ring_bgr) < 20:
+        return False
+    hsv = cv2.cvtColor(ring_bgr.reshape(-1, 1, 3), cv2.COLOR_BGR2HSV).reshape(-1, 3)
+    blue_sky = (hsv[:, 0] >= 85) & (hsv[:, 0] <= 135) & (hsv[:, 1] >= 40) & (hsv[:, 2] >= 120)
+    bright_overcast = (hsv[:, 1] <= 35) & (hsv[:, 2] >= 200)
+    sky_ratio = float(np.mean(blue_sky | bright_overcast))
+    return sky_ratio >= 0.65
+
+
 def filter_aerial_detections(
     records: Iterable["DetectionRecord"],
     img_width: int,
@@ -36,8 +62,9 @@ def filter_aerial_detections(
     max_area_ratio: float = 0.35,
     min_area_ratio: float = 0.00012,
     max_aspect_ratio: float = 6.0,
+    frame: Any = None,
 ) -> list["DetectionRecord"]:
-    """Apply class-aware confidence thresholds and box size/aspect sanity filters."""
+    """Apply class-aware confidence thresholds, size/aspect sanity, and sky-context filters."""
     img_area = float(max(1, img_width * img_height))
     kept: list[DetectionRecord] = []
     for r in records:
@@ -55,6 +82,8 @@ def filter_aerial_detections(
             continue
         aspect = max(bw / max(bh, 1e-6), bh / max(bw, 1e-6))
         if aspect > max_aspect_ratio:
+            continue
+        if frame is not None and _is_surrounded_by_sky(frame, x1, y1, x2, y2):
             continue
         kept.append(r)
     return kept

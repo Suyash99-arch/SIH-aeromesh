@@ -1,4 +1,8 @@
-# Local-only 3D & scientific dependencies (NEVER add to requirements-api.txt)
+# Local-only 3D & ML dependencies (NEVER add to requirements-api.txt)
 open3d>=0.18.0
 trimesh>=4.0.0
 scipy>=1.11.0
+torch>=2.2.0
+torchvision>=0.17.0
+ultralytics>=8.3.0
+
