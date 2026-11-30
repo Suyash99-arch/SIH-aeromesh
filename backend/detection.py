@@ -12,6 +12,53 @@ DEFAULT_DETECTION_IMGSZ = int(os.getenv("DETECTION_IMGSZ", "1280"))
 DEFAULT_TILE_IOU = float(os.getenv("DETECTION_TILE_IOU", "0.5"))
 DEFAULT_TILE_OVERLAP = float(os.getenv("DETECTION_TILE_OVERLAP", "0.15"))
 
+CLASS_CONFIDENCE_THRESHOLDS: dict[str, float] = {
+    "car": 0.36,
+    "van": 0.38,
+    "truck": 0.38,
+    "bus": 0.40,
+    "person": 0.42,
+    "pedestrian": 0.42,
+    "people": 0.42,
+    "bicycle": 0.44,
+    "motorcycle": 0.44,
+    "motor": 0.44,
+    "tricycle": 0.45,
+    "awning-tricycle": 0.45,
+}
+
+
+def filter_aerial_detections(
+    records: Iterable["DetectionRecord"],
+    img_width: int,
+    img_height: int,
+    min_box_px: float = 8.0,
+    max_area_ratio: float = 0.35,
+    min_area_ratio: float = 0.00012,
+    max_aspect_ratio: float = 6.0,
+) -> list["DetectionRecord"]:
+    """Apply class-aware confidence thresholds and box size/aspect sanity filters."""
+    img_area = float(max(1, img_width * img_height))
+    kept: list[DetectionRecord] = []
+    for r in records:
+        cls_key = (r.class_name or "").strip().lower()
+        min_conf = CLASS_CONFIDENCE_THRESHOLDS.get(cls_key, DEFAULT_DETECTION_CONFIDENCE)
+        if float(r.confidence) < min_conf:
+            continue
+        x1, y1, x2, y2 = [float(v) for v in r.bbox[:4]]
+        bw = max(0.0, x2 - x1)
+        bh = max(0.0, y2 - y1)
+        if bw < min_box_px or bh < min_box_px:
+            continue
+        area = bw * bh
+        if area < min_area_ratio * img_area or area > max_area_ratio * img_area:
+            continue
+        aspect = max(bw / max(bh, 1e-6), bh / max(bw, 1e-6))
+        if aspect > max_aspect_ratio:
+            continue
+        kept.append(r)
+    return kept
+
 
 @dataclass(frozen=True)
 class DetectionRecord:
