@@ -168,8 +168,8 @@ def postprocess_poisson_mesh(
     densities: Any,
     pcd: Any,
     *,
-    max_faces: int = 80000,
-    density_percentile: float = 14.0,
+    max_faces: int = 130000,
+    density_percentile: float = 6.0,
     min_component_ratio: float = 0.015,
     max_hole_edges: int = 25,
 ) -> Any:
@@ -203,12 +203,12 @@ def postprocess_poisson_mesh(
     # Pass 1: Remove floating fragments before smoothing
     mesh = remove_small_components(mesh, min_ratio=min_component_ratio, min_faces=64)
 
-    # Taubin smoothing preserves volume & edges without Laplacian shrinkage
+    # Taubin smoothing (3 iterations) preserves volume & edges without Laplacian shrinkage
     if len(mesh.vertices) > 20:
         try:
-            mesh = mesh.filter_smooth_taubin(number_of_iterations=5, lambda_filter=0.5, mu=-0.53)
+            mesh = mesh.filter_smooth_taubin(number_of_iterations=3, lambda_filter=0.5, mu=-0.53)
         except Exception:
-            mesh = mesh.filter_smooth_laplacian(number_of_iterations=3, lambda_filter=0.35)
+            mesh = mesh.filter_smooth_laplacian(number_of_iterations=2, lambda_filter=0.35)
 
     # Fill only small pinholes
     mesh = fill_small_holes(mesh, max_hole_edges=max_hole_edges)
@@ -240,8 +240,8 @@ def export_mesh_ply_and_glb(
     mesh: Any,
     ply_path: Path,
     glb_path: Optional[Path] = None,
-    web_max_faces: int = 80000,
-    max_glb_bytes: int = 7_800_000,
+    web_max_faces: int = 130000,
+    max_glb_bytes: int = 5_800_000,
 ) -> dict[str, Any]:
     """Write PLY mesh and a decimated web GLB guaranteed under max_glb_bytes."""
     import open3d as o3d
