@@ -46,7 +46,7 @@ def test_demo_seed_and_light_mode_endpoints(tmp_path, monkeypatch):
 def test_cold_start_production_sqlite_demo_seed(tmp_path, monkeypatch):
     """Simulate a Render cold start: empty temp dir, DATABASE_URL unset, ENVIRONMENT=production, DEMO_SEED=true."""
     import asyncio
-    from backend import database, main
+    from backend import database, main, reconstruction
     from backend.database import run_database_migrations
 
     monkeypatch.setattr(database, "_cached_engine", None)
@@ -63,6 +63,8 @@ def test_cold_start_production_sqlite_demo_seed(tmp_path, monkeypatch):
     missions_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
     monkeypatch.setattr(main, "MISSIONS_DIR", missions_dir)
+    monkeypatch.setattr(reconstruction, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(reconstruction, "MISSIONS_DIR", missions_dir)
 
     run_database_migrations()
     main._configure_app_logging()
@@ -80,8 +82,19 @@ def test_cold_start_production_sqlite_demo_seed(tmp_path, monkeypatch):
     list_resp = client.get("/api/v1/missions")
     assert list_resp.status_code == 200
     listed_ids = {m["id"] for m in list_resp.json()["missions"]}
-    assert {
+    demo_ids = [
         "aae53e06-76a2-4b8f-aded-f5ad48ac763a",
         "5b42657c-2f5f-4b41-826b-0f7664e51954",
         "72452997-c43e-40ca-8fa0-bace0476e4ee",
-    }.issubset(listed_ids)
+    ]
+    assert set(demo_ids).issubset(listed_ids)
+
+    for mid in demo_ids:
+        vid = client.get(f"/api/missions/{mid}/video/proxy", headers={"Range": "bytes=0-1023"})
+        assert vid.status_code == 206, f"{mid} video/proxy returned {vid.status_code}"
+        mesh = client.get(f"/api/v1/missions/{mid}/reconstruction/mesh")
+        assert mesh.status_code == 200, f"{mid} mesh returned {mesh.status_code}"
+        pc = client.get(f"/api/v1/missions/{mid}/reconstruction/pointcloud")
+        assert pc.status_code == 200, f"{mid} pointcloud returned {pc.status_code}"
+        ee = client.get(f"/api/v1/missions/{mid}/entry-exit")
+        assert ee.status_code == 200, f"{mid} entry-exit returned {ee.status_code}"
