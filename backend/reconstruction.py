@@ -1592,67 +1592,28 @@ def camera_poisson_trimmed(
         )
         d = np.asarray(densities)
 
-        # 5. Distance & Density KDTree trimming (eliminates outer balloon/bounding bubble)
-        kdtree = o3d.geometry.KDTreeFlann(pcd)
-        verts = np.asarray(mesh_raw.vertices)
-        max_dist = max(avg_d * 2.5, 2.0)
+        # 5. Post-process Poisson mesh (distance/density trim, component filter, Taubin smooth, small holes, decimation)
+        from backend.mesh_utils import postprocess_poisson_mesh
 
-        keep_dist = []
-        for v in verts:
-            _, idx, d2 = kdtree.search_knn_vector_3d(v, 1)
-            keep_dist.append(np.sqrt(d2[0]) <= max_dist)
-        keep_dist = np.array(keep_dist)
-        density_thresh = np.percentile(d, 8) if len(d) > 0 else 0.0
-        keep_mask = keep_dist & (d > density_thresh)
+        face_budget = max(1000, int(os.getenv("RECONSTRUCTION_MAX_MESH_FACES", "80000")))
+        mesh_clean = postprocess_poisson_mesh(
+            mesh_raw,
+            d,
+            pcd,
+            max_faces=face_budget,
+            density_percentile=14.0,
+            min_component_ratio=0.015,
+            max_hole_edges=25,
+        )
 
-        mesh_clean = o3d.geometry.TriangleMesh(mesh_raw)
-        mesh_clean.remove_vertices_by_mask(~keep_mask)
-
-        # 6. Connected component filtering to eliminate floating disconnected shards
-        triangle_clusters, num_triangles, _ = mesh_clean.cluster_connected_triangles()
-        triangle_clusters = np.asarray(triangle_clusters)
-        num_triangles = np.asarray(num_triangles)
-
-        if len(num_triangles) > 0:
-            min_cluster_size = max(50, int(len(mesh_clean.triangles) * 0.015))
-            valid_clusters = np.where(num_triangles >= min_cluster_size)[0]
-            if len(valid_clusters) == 0:
-                valid_clusters = [np.argmax(num_triangles)]
-            mesh_clean.remove_triangles_by_mask(~np.isin(triangle_clusters, valid_clusters))
-            mesh_clean.remove_unreferenced_vertices()
-
-        # Apply subtle Laplacian smoothing to regularize surface without eroding architectural edges
-        try:
-            if len(mesh_clean.vertices) > 20:
-                mesh_clean = mesh_clean.filter_smooth_laplacian(number_of_iterations=3, lambda_filter=0.5)
-                mesh_clean.compute_vertex_normals()
-        except Exception:
-            try:
-                if len(mesh_clean.vertices) > 20:
-                    mesh_clean = mesh_clean.filter_smooth_laplacian(number_of_iterations=3)
-                    mesh_clean.compute_vertex_normals()
-            except Exception:
-                pass
-
-        try:
-            face_budget = max(1000, int(os.getenv("RECONSTRUCTION_MAX_MESH_FACES", "150000")))
-            if len(mesh_clean.triangles) > face_budget:
-                mesh_clean = mesh_clean.simplify_quadric_decimation(target_number_of_triangles=face_budget)
-                mesh_clean.compute_vertex_normals()
-        except Exception as decimate_exc:
-            logger.info("Mesh face budget decimation skipped: %s", decimate_exc)
-
-        # 7. Transfer photogrammetric colors and apply multi-view camera frame projection
         v_final = np.asarray(mesh_clean.vertices)
         if len(v_final) < 4 or len(mesh_clean.triangles) < 4:
             logger.warning("Poisson mesh generated fewer than 4 vertices/faces after trimming")
             return None
 
-        v_cols = []
-        for v in v_final:
-            _, idx, _ = kdtree.search_knn_vector_3d(v, 1)
-            v_cols.append(colors[idx[0]])
-        fallback_cols = np.array(v_cols)
+        fallback_cols = np.asarray(mesh_clean.vertex_colors)
+        if len(fallback_cols) != len(v_final):
+            fallback_cols = np.ones((len(v_final), 3), dtype=np.float64) * 0.7
 
         # Apply photogrammetric keyframe texture projection
         resolved_frames_dir = frames_dir or (point_cloud_path.parent.parent / "frames" if point_cloud_path.parent.name == "model" else point_cloud_path.parent / "frames")

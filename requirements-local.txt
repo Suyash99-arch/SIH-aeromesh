@@ -1,0 +1,4 @@
+# Local-only 3D & scientific dependencies (NEVER add to requirements-api.txt)
+open3d>=0.18.0
+trimesh>=4.0.0
+scipy>=1.11.0
