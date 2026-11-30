@@ -446,8 +446,12 @@ export default function VideoPlayer({
       return;
     }
 
-    const vw = video.videoWidth || rect.width;
-    const vh = video.videoHeight || rect.height;
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (!vw || !vh || !rect.width || !rect.height) {
+      renderedBoxesRef.current = [];
+      return;
+    }
     const renderedRect = computeRenderedVideoRect({
       videoWidth: vw,
       videoHeight: vh,
@@ -465,6 +469,16 @@ export default function VideoPlayer({
       boat: "#3b82f6", ship: "#3b82f6", vessel: "#3b82f6",
       fire: "#ef4444", smoke: "#9ca3af", damage: "#dc2626",
       building: "#a3e635", infrastructure: "#facc15",
+    };
+
+    const getClassColor = (clsName) => {
+      const key = String(clsName || "object").toLowerCase();
+      if (CLASS_COLORS[key]) return CLASS_COLORS[key];
+      let hash = 0;
+      for (let i = 0; i < key.length; i++) {
+        hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+      }
+      return `hsl(${hash % 360}, 78%, 58%)`;
     };
 
     const currentRenderedBoxes = [];
@@ -493,15 +507,17 @@ export default function VideoPlayer({
         det,
       });
 
-      const clsKey = (det.cls || "object").toLowerCase();
-      const color = isSelected ? "#fbbf24" : isHovered ? "#38bdf8" : (CLASS_COLORS[clsKey] || "#38bdf8");
+      const color = isSelected ? "#fbbf24" : isHovered ? "#38bdf8" : getClassColor(det.cls);
       const confStr = det.confidence != null ? ` ${Math.round(det.confidence * (det.confidence <= 1 ? 100 : 1))}%` : "";
       const predLabel = isPredicted ? " (predicted)" : "";
       const label = `${(det.cls || "OBJ").toUpperCase()}${det.track_id ? ` (${det.track_id})` : ""}${confStr}${predLabel}`;
 
-      // Semi-transparent fill
-      ctx.fillStyle = color + (isSelected ? "2a" : isHovered ? "20" : "12");
+      // Semi-transparent fill (works for both hex and hsl colors)
+      ctx.save();
+      ctx.globalAlpha = isSelected ? 0.16 : isHovered ? 0.12 : 0.08;
+      ctx.fillStyle = color;
       ctx.fillRect(x1, y1, w, h);
+      ctx.restore();
 
       // Box border (dashed if predicted)
       ctx.strokeStyle = color;

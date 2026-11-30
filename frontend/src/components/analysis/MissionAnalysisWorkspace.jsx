@@ -1663,7 +1663,7 @@ export default function MissionAnalysisWorkspace({ mission, notice }) {
                         <div
                           className="evidence-img-container"
                           style={{
-                            aspectRatio: "16/9",
+                            aspectRatio: mission?.video?.resolution?.width && mission?.video?.resolution?.height ? `${mission.video.resolution.width}/${mission.video.resolution.height}` : "auto",
                             maxHeight: "360px",
                             borderRadius: "8px",
                             overflow: "hidden",
