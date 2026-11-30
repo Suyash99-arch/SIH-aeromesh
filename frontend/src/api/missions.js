@@ -408,6 +408,9 @@ async function parseResponse(response) {
   const contentType = response.headers.get("content-type") || "";
 
   if (!response.ok) {
+    if (response.status >= 502 && response.status <= 504) {
+      throw new Error("Backend server is waking up or temporarily unavailable. Please try again shortly.");
+    }
     if (contentType.includes("application/json")) {
       const data = await response.json();
       throw new Error(formatApiError(data));
@@ -472,6 +475,10 @@ export async function createMission({ name, missionType, location, operator }) {
       method: "POST",
       headers: getAuthHeaders(),
     });
+
+    if (response.status >= 502 && response.status <= 504) {
+      throw new Error("Backend server is waking up or temporarily unavailable. Please try again shortly.");
+    }
 
     const data = await parseResponse(response);
     if (data.success) {
@@ -554,6 +561,27 @@ async function fetchMission(missionId, forceRefresh = true) {
         error: "ACCESS_DENIED",
         backendUnavailable: false,
         hasError: true,
+      };
+    }
+
+    if (response.status >= 502 && response.status <= 504) {
+      const lastLogged = loggedMissionStates.get(missionId);
+      if (lastLogged !== String(response.status)) {
+        loggedMissionStates.set(missionId, String(response.status));
+        console.warn(`[Mission] Backend temporarily unavailable (HTTP ${response.status}) for mission ${missionId}`);
+      }
+      const seeded = getSeededMission(missionId);
+      if (seeded) {
+        return { ...normalizeMission(seeded), backendUnavailable: true };
+      }
+      return {
+        id: missionId,
+        name: "Backend Unavailable",
+        status: "unavailable",
+        error: "BACKEND_UNAVAILABLE",
+        backendUnavailable: true,
+        hasError: true,
+        detail: "Backend server is waking up or temporarily unavailable. Please try again shortly.",
       };
     }
 
