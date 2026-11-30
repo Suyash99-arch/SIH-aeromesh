@@ -450,6 +450,11 @@ def run_3d_fusion_for_mission(
                 obs_record["frame_url"] = frame_url
                 enriched_observations.append(obs_record)
 
+            from backend.box_fitting import fit_oriented_3d_box
+            box_fit = fit_oriented_3d_box(pts, track_cls, trajectory_pts=pts)
+            if box_fit.get("low_confidence") and association_status == "VALID":
+                association_status = "LOW_CONFIDENCE"
+
             fused_objects.append({
                 "object_id": object_id,
                 "track_id": track_id,
@@ -459,6 +464,9 @@ def run_3d_fusion_for_mission(
                 "motion_state": motion_state,
                 "coordinate_system": "LOCAL_ARBITRARY",
                 "position_3d": rep_pos,
+                "dimensions": box_fit["dimensions"],
+                "yaw_rad": box_fit["yaw_rad"],
+                "size_status": box_fit["size_status"],
                 "trajectory_3d": [{"timestamp": o["timestamp"], "frame_id": o["frame_id"], "x": o["point_3d"][0], "y": o["point_3d"][1], "z": o["point_3d"][2], "reprojection_error_px": o["reprojection_error_px"]} for o in valid_hits],
                 "association_status": association_status,
                 "association_confidence": assoc_confidence,
