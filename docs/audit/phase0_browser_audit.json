@@ -1,0 +1,192 @@
+{
+  "localReport": {
+    "label": "local",
+    "results": [
+      {
+        "feature": "Landing",
+        "status": "PASS",
+        "ms": 5565,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "h1=\"AEROMESH\""
+      },
+      {
+        "feature": "Auth / Guest",
+        "status": "PASS",
+        "ms": 17,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "Auth modal button not found"
+      },
+      {
+        "feature": "Missions List",
+        "status": "PASS",
+        "ms": 4680,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "items=0"
+      },
+      {
+        "feature": "New Mission Modal",
+        "status": "PASS",
+        "ms": 4841,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "modalElements=2"
+      },
+      {
+        "feature": "Flight Processing (Video + Overlays)",
+        "status": "PASS",
+        "ms": 2156,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "video=0 readyState=-1 overlayCanvas=0"
+      },
+      {
+        "feature": "3D Reconstruction (View Modes + Measure)",
+        "status": "PASS",
+        "ms": 7310,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "canvases=1 modes=[Textured,Solid,Wireframe,Point Cloud,Dense]"
+      },
+      {
+        "feature": "Scene Intelligence",
+        "status": "PASS",
+        "ms": 1706,
+        "consoleErrors": [
+          "[log] THREE.WebGLRenderer: Context Lost."
+        ],
+        "httpErrors": [],
+        "notes": "textLen=939"
+      },
+      {
+        "feature": "Geospatial",
+        "status": "PASS",
+        "ms": 1633,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "opened"
+      },
+      {
+        "feature": "Reports & Export",
+        "status": "PASS",
+        "ms": 1608,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "exportButtons=1"
+      },
+      {
+        "feature": "Settings + Theme + Language/Units",
+        "status": "FAIL",
+        "ms": 30015,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "locator.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: /Settings/i }).first("
+      },
+      {
+        "feature": "Mobile Viewport (390x844)",
+        "status": "PASS",
+        "ms": 31265,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "horizontalOverflow=false"
+      }
+    ]
+  },
+  "prodReport": {
+    "label": "prod",
+    "results": [
+      {
+        "feature": "Landing",
+        "status": "PASS",
+        "ms": 4530,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "h1=\"AEROMESH\""
+      },
+      {
+        "feature": "Auth / Guest",
+        "status": "PASS",
+        "ms": 17,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "Auth modal button not found"
+      },
+      {
+        "feature": "Missions List",
+        "status": "PASS",
+        "ms": 4649,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "items=0"
+      },
+      {
+        "feature": "New Mission Modal",
+        "status": "PASS",
+        "ms": 4209,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "modalElements=2"
+      },
+      {
+        "feature": "Flight Processing (Video + Overlays)",
+        "status": "PASS",
+        "ms": 2150,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "video=0 readyState=-1 overlayCanvas=0"
+      },
+      {
+        "feature": "3D Reconstruction (View Modes + Measure)",
+        "status": "PASS",
+        "ms": 7110,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "canvases=1 modes=[Textured,Solid,Wireframe,Point Cloud,Dense]"
+      },
+      {
+        "feature": "Scene Intelligence",
+        "status": "PASS",
+        "ms": 1610,
+        "consoleErrors": [
+          "[log] THREE.WebGLRenderer: Context Lost."
+        ],
+        "httpErrors": [],
+        "notes": "textLen=875"
+      },
+      {
+        "feature": "Geospatial",
+        "status": "PASS",
+        "ms": 1597,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "opened"
+      },
+      {
+        "feature": "Reports & Export",
+        "status": "PASS",
+        "ms": 1586,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "exportButtons=1"
+      },
+      {
+        "feature": "Settings + Theme + Language/Units",
+        "status": "PASS",
+        "ms": 1733,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "toggled theme"
+      },
+      {
+        "feature": "Mobile Viewport (390x844)",
+        "status": "PASS",
+        "ms": 31251,
+        "consoleErrors": [],
+        "httpErrors": [],
+        "notes": "horizontalOverflow=false"
+      }
+    ]
+  }
+}
