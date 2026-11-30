@@ -97,3 +97,27 @@ def test_cold_start_production_sqlite_demo_seed(tmp_path, monkeypatch):
             assert "reason" in mesh.json()
         ee = client.get(f"/api/v1/missions/{mid}/entry-exit")
         assert ee.status_code == 200, f"{mid} entry-exit returned {ee.status_code}"
+
+        # Every object ID listed by the mission / semantic scene endpoints must return 200
+        m_resp = client.get(f"/api/v1/missions/{mid}")
+        assert m_resp.status_code == 200
+        m_payload = m_resp.json()
+        m_data = m_payload.get("mission") or m_payload
+        raw_objs = m_data.get("objects_3d") or []
+        obj3d_resp = client.get(f"/api/v1/missions/{mid}/objects_3d")
+        if obj3d_resp.status_code == 200:
+            raw_objs = raw_objs or (obj3d_resp.json().get("objects") or [])
+        sem_resp = client.get(f"/api/v1/scenes/{mid}/semantic")
+        if sem_resp.status_code == 200:
+            sem_objs = sem_resp.json().get("objects") or []
+            if sem_objs:
+                raw_objs = raw_objs or sem_objs
+        assert len(raw_objs) > 0, f"{mid} expected objects_3d to be non-empty"
+        for obj in raw_objs:
+            oid = str(obj.get("object_id") or obj.get("track_id") or "").strip()
+            assert oid, f"{mid} object missing id: {obj}"
+            for candidate_id in {oid, oid.removeprefix("OBJ_")}:
+                obj_resp = client.get(f"/api/v1/missions/{mid}/objects/{candidate_id}")
+                assert obj_resp.status_code == 200, (
+                    f"{mid} /objects/{candidate_id} returned {obj_resp.status_code}: {obj_resp.text}"
+                )

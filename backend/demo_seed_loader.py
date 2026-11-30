@@ -66,6 +66,10 @@ def seed_demo_missions_if_enabled(missions_dir: Path, objects_dir: Path | None =
             if proxy_mp4.is_file() and not root_mp4.exists():
                 shutil.copy2(proxy_mp4, root_mp4)
 
+            mission_json_dst = target_dir / "mission.json"
+            if not mission_json_dst.exists():
+                mission_json_dst.write_text(json.dumps(payload), encoding="utf-8")
+
             if db_ready:
                 with session_scope(engine) as session:
                     repo = MissionRepository(session)
