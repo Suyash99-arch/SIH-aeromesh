@@ -61,19 +61,25 @@ class MissionRepository:
                 org = getattr(user, "organization_name", None)
                 uid = getattr(user, "id", None)
                 email = getattr(user, "email", None)
+                import os
+                demo_seed_on = os.getenv("DEMO_SEED", "").strip().lower() in ("1", "true", "yes", "on")
                 if portal in ("GOVERNMENT_ORG", "ENTERPRISE") and org:
-                    query = query.where(or_(
+                    clauses = [
                         Mission.organization_name == org,
                         Mission.owner_id == uid,
                         Mission.created_by == email,
-                        Mission.created_by == "demo_public",
-                    ))
+                    ]
+                    if demo_seed_on:
+                        clauses.append(Mission.created_by == "demo_public")
+                    query = query.where(or_(*clauses))
                 elif uid or email:
-                    query = query.where(or_(
+                    clauses = [
                         Mission.owner_id == uid,
                         Mission.created_by == email,
-                        Mission.created_by == "demo_public",
-                    ))
+                    ]
+                    if demo_seed_on:
+                        clauses.append(Mission.created_by == "demo_public")
+                    query = query.where(or_(*clauses))
         missions = self.session.scalars(query).all()
         return [_payload(mission) for mission in missions]
 
