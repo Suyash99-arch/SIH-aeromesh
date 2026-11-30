@@ -13,10 +13,10 @@ import * as THREE from "three";
 import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
-import { apiFetch, resolveAssetUrl, fetchArtifactsStatus, getAuthHeaders } from "../../api/missions.js";
+import { apiFetch, resolveMediaUrl, fetchArtifactsStatus, getAuthHeaders } from "../../api/missions.js";
 import ErrorBoundary from "../common/ErrorBoundary";
 import { useUI } from "../../context/UIContext";
-import { attachWebGLContextHandlers, releaseWebGLRenderer } from "./webglLifecycle.js";
+import { attachWebGLContextHandlers } from "./webglLifecycle.js";
 
 // Global cache for downloaded ArrayBuffers and bounds to eliminate redundant network transfers
 // without holding live GPU-bound BufferGeometry instances across mission switches.
@@ -224,8 +224,8 @@ function RealPointCloud({ url, onBoundsComputed, pointSize = 0.22 }) {
         const rawGeom = loader.parse(buffer);
         if (!active) return;
 
-        // Cap point cloud at 500,000 points to prevent WebGL context loss on integrated GPUs
-        const MAX_VIEW_POINTS = 500000;
+        // Cap point cloud at 250,000 points to prevent WebGL context loss on integrated GPUs
+        const MAX_VIEW_POINTS = 250000;
         const totalPoints = rawGeom.attributes.position?.count || 0;
         if (totalPoints > MAX_VIEW_POINTS) {
           const stride = Math.ceil(totalPoints / MAX_VIEW_POINTS);
@@ -1143,11 +1143,11 @@ function Scene({
   const [modelBounds, setModelBounds] = useState(null);
 
   const pointCloudUrl = useMemo(() => {
-    return propPointCloudUrl ? resolveAssetUrl(propPointCloudUrl) : null;
+    return propPointCloudUrl ? resolveMediaUrl(propPointCloudUrl) : null;
   }, [propPointCloudUrl]);
 
   const meshUrl = useMemo(() => {
-    return propMeshUrl ? resolveAssetUrl(propMeshUrl) : null;
+    return propMeshUrl ? resolveMediaUrl(propMeshUrl) : null;
   }, [propMeshUrl]);
 
   const isRealReconstruction = Boolean(
@@ -1203,7 +1203,7 @@ function Scene({
   const effectiveCloudUrl = useMemo(() => {
     if (isDenseMode) {
       if (mission?.reconstruction?.dense_point_cloud_url) {
-        return resolveAssetUrl(mission.reconstruction.dense_point_cloud_url);
+        return resolveMediaUrl(mission.reconstruction.dense_point_cloud_url);
       }
       if (pointCloudUrl) {
         return pointCloudUrl.includes("?") ? `${pointCloudUrl}&type=dense` : `${pointCloudUrl}?type=dense`;
@@ -1534,7 +1534,14 @@ function Scene({
  * permanent context termination, and handles clean disposal on unmount.
  */
 function RendererLifecycleManager({ onContextLost, onContextRestored }) {
-  const { gl, scene, controls } = useThree();
+  const { gl, scene } = useThree();
+  const onLostRef = useRef(onContextLost);
+  const onRestoredRef = useRef(onContextRestored);
+
+  useEffect(() => {
+    onLostRef.current = onContextLost;
+    onRestoredRef.current = onContextRestored;
+  }, [onContextLost, onContextRestored]);
 
   useEffect(() => {
     const domEl = gl.domElement;
@@ -1544,7 +1551,7 @@ function RendererLifecycleManager({ onContextLost, onContextRestored }) {
       console.warn(
         "[ReconstructionViewer] THREE.WebGLRenderer: WebGL Context Lost! Preventing default to allow recovery.",
       );
-      onContextLost?.();
+      onLostRef.current?.();
     };
 
     const handleContextRestored = () => {
@@ -1556,7 +1563,7 @@ function RendererLifecycleManager({ onContextLost, onContextRestored }) {
       } catch {
         /* ignore */
       }
-      onContextRestored?.();
+      onRestoredRef.current?.();
     };
 
     const detachContextHandlers = attachWebGLContextHandlers(domEl, {
@@ -1567,25 +1574,17 @@ function RendererLifecycleManager({ onContextLost, onContextRestored }) {
     return () => {
       detachContextHandlers();
       try {
-        controls?.dispose?.();
+        disposeThreeResource(scene);
       } catch {
         /* ignore */
       }
-      disposeThreeResource(scene);
       try {
         gl.renderLists?.dispose?.();
-        releaseWebGLRenderer(gl);
       } catch {
         /* renderer may already be disposed by React Three Fiber */
       }
-      releaseWebGLRenderer(gl);
-      try {
-        domEl.remove?.();
-      } catch {
-        /* ignore */
-      }
     };
-  }, [gl, scene, controls, onContextLost, onContextRestored]);
+  }, [gl, scene]);
 
   return null;
 }
@@ -1677,6 +1676,7 @@ export default function ReconstructionViewer({
   const [internalLayers, setInternalLayers] = useState({});
   const [selectedCameraId, setSelectedCameraId] = useState(null);
   const [contextUnavailable, setContextUnavailable] = useState(false);
+  const [viewerEpoch, setViewerEpoch] = useState(0);
   const hasDenseCloud = Boolean(
     mission?.reconstruction?.dense_point_count ||
     mission?.reconstruction?.dense_method ||
@@ -1717,6 +1717,13 @@ export default function ReconstructionViewer({
     console.info("[ReconstructionViewer] WebGL Context Restored - triggering clean scene reload.");
     bufferCache.clear();
     setContextUnavailable(false);
+    setViewerEpoch((e) => e + 1);
+  }, []);
+
+  const handleReloadViewer = useCallback(() => {
+    bufferCache.clear();
+    setContextUnavailable(false);
+    setViewerEpoch((e) => e + 1);
   }, []);
 
   const toggleFullscreen = useCallback(() => {
@@ -1826,18 +1833,18 @@ export default function ReconstructionViewer({
 
   const meshUrl = meshIsReady
     ? (propMeshUrl
-        ? resolveAssetUrl(propMeshUrl)
+        ? resolveMediaUrl(propMeshUrl)
         : artifactsStatus?.mesh?.url
-          ? resolveAssetUrl(artifactsStatus.mesh.url)
-          : (mId ? resolveAssetUrl(`/api/v1/missions/${mId}/reconstruction/mesh`) : null))
+          ? resolveMediaUrl(artifactsStatus.mesh.url)
+          : (mId ? resolveMediaUrl(`/api/v1/missions/${mId}/reconstruction/mesh`) : null))
     : null;
 
   const pointCloudUrl = pointCloudIsReady
     ? (propPointCloudUrl
-        ? resolveAssetUrl(propPointCloudUrl)
+        ? resolveMediaUrl(propPointCloudUrl)
         : artifactsStatus?.pointcloud?.url
-          ? resolveAssetUrl(artifactsStatus.pointcloud.url)
-          : (mId ? resolveAssetUrl(`/api/v1/missions/${mId}/reconstruction/pointcloud`) : null))
+          ? resolveMediaUrl(artifactsStatus.pointcloud.url)
+          : (mId ? resolveMediaUrl(`/api/v1/missions/${mId}/reconstruction/pointcloud`) : null))
     : null;
 
   const hasMesh = Boolean(meshUrl);
@@ -1935,6 +1942,7 @@ export default function ReconstructionViewer({
       >
         <WebGLBoundary>
           <Canvas
+            key={viewerEpoch}
             camera={{ position: [10, 20, 30], fov: 45, near: 0.1, far: 2500 }}
             dpr={[1, 1.5]}
             gl={{ antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: true }}
@@ -1976,7 +1984,42 @@ export default function ReconstructionViewer({
             </Suspense>
           </Canvas>
         </WebGLBoundary>
-        {contextUnavailable && <div role="status" className="reconstruction-webgl-error" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", background: "var(--surface, #111827)", color: "var(--text, #e5e7eb)" }}>Reloading 3D view…</div>}
+        {contextUnavailable && (
+          <div
+            role="status"
+            className="reconstruction-webgl-error"
+            style={{
+              position: "absolute",
+              inset: 0,
+              zIndex: 40,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "12px",
+              background: "var(--surface, #111827)",
+              color: "var(--text, #e5e7eb)",
+            }}
+          >
+            <span>3D graphics context was interrupted.</span>
+            <button
+              type="button"
+              onClick={handleReloadViewer}
+              style={{
+                padding: "8px 16px",
+                borderRadius: "6px",
+                background: "rgba(56, 215, 255, 0.18)",
+                border: "1px solid rgba(56, 215, 255, 0.45)",
+                color: "#38d7ff",
+                fontSize: "13px",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Reload 3D view
+            </button>
+          </div>
+        )}
 
         {/* Tier 4 Honest Warning Banner */}
         {(tierUsed === 4 || qualityLabel === "Geometric Proxy") && (
