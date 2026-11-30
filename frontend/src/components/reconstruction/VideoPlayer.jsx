@@ -291,10 +291,38 @@ export default function VideoPlayer({
     if (!video || !duration || !userSeekingRef.current) return;
     const totalF = mission?.video?.total_frames || mission?.frames || 1;
     const nextTime = ((frame - 1) / Math.max(1, totalF - 1)) * duration;
-    if (Math.abs(video.currentTime - nextTime) > 0.08) {
+    if (Math.abs(video.currentTime - nextTime) > 0.005) {
       video.currentTime = nextTime;
     }
   }, [frame, duration, mission?.video?.total_frames, mission?.frames]);
+
+  const stepFrame = useCallback((delta) => {
+    const video = videoRef.current;
+    const totalF = mission?.video?.total_frames || mission?.frames || 1;
+    const nextFrame = Math.min(totalF, Math.max(1, frame + delta));
+    userSeekingRef.current = true;
+    setPlaying(false);
+    setFrame(nextFrame);
+    if (video && Number.isFinite(video.duration) && video.duration > 0) {
+      video.currentTime = ((nextFrame - 1) / Math.max(1, totalF - 1)) * video.duration;
+    }
+  }, [frame, mission?.video?.total_frames, mission?.frames, setFrame, setPlaying]);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      const tag = (e.target?.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        stepFrame(-1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        stepFrame(1);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [stepFrame]);
 
   // ------------------------------------------------------------------
   // play / pause / speed
@@ -312,21 +340,45 @@ export default function VideoPlayer({
   }, [playing, setPlaying, speed]);
 
   // ------------------------------------------------------------------
-  // timeupdate → frame
+  // requestVideoFrameCallback (frame-accurate) + timeupdate fallback
   // ------------------------------------------------------------------
-  const handleTimeUpdate = useCallback(() => {
+  const syncFrameFromMediaTime = useCallback((mediaTime) => {
     const video = videoRef.current;
     if (!video || !Number.isFinite(video.duration) || video.duration === 0) return;
     if (userSeekingRef.current) return;
-    timeUpdateActiveRef.current = true;
     const totalF = mission?.video?.total_frames || mission?.frames || 1;
     const f = Math.min(
       totalF,
-      Math.max(1, Math.round((video.currentTime / video.duration) * totalF))
+      Math.max(1, Math.round((mediaTime / video.duration) * (totalF - 1)) + 1)
     );
     setFrame(f);
-    timeUpdateActiveRef.current = false;
   }, [setFrame, mission?.video?.total_frames, mission?.frames]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || typeof video.requestVideoFrameCallback !== "function") return;
+    let active = true;
+    let cbId = null;
+    const onFrame = (_now, metadata) => {
+      if (!active) return;
+      syncFrameFromMediaTime(metadata?.mediaTime ?? video.currentTime);
+      cbId = video.requestVideoFrameCallback(onFrame);
+    };
+    cbId = video.requestVideoFrameCallback(onFrame);
+    return () => {
+      active = false;
+      if (cbId != null && typeof video.cancelVideoFrameCallback === "function") {
+        video.cancelVideoFrameCallback(cbId);
+      }
+    };
+  }, [syncFrameFromMediaTime, videoSrc]);
+
+  const handleTimeUpdate = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (typeof video.requestVideoFrameCallback === "function") return;
+    syncFrameFromMediaTime(video.currentTime);
+  }, [syncFrameFromMediaTime]);
 
   const handleReplay = useCallback(() => {
     const video = videoRef.current;
