@@ -2979,6 +2979,20 @@ async def delete_mission(
 
 _missions_list_cache = {"timestamp": 0.0, "data": []}
 
+def _annotate_duplicate_source_videos(missions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Generically mark missions sharing an identical non-empty video sha256."""
+    by_hash: Dict[str, List[Dict[str, Any]]] = {}
+    for m in missions:
+        sha = str(((m.get("video") or {}).get("sha256")) or "").strip()
+        if sha:
+            by_hash.setdefault(sha, []).append(m)
+    for sha, group in by_hash.items():
+        if len(group) > 1:
+            for m in group:
+                m["source_video_note"] = "Same source video"
+    return missions
+
+
 @app.get("/api/v1/missions")
 @app.get("/api/missions")
 @app.get("/missions")
@@ -2992,7 +3006,9 @@ async def list_missions(
     database_engine = get_configured_engine()
     if database_engine is not None and check_database(database_engine):
         with session_scope(database_engine) as session:
-            missions_list = MissionRepository(session).list(user=current_user, include_benchmarks=include_benchmarks)
+            missions_list = _annotate_duplicate_source_videos(
+                MissionRepository(session).list(user=current_user, include_benchmarks=include_benchmarks)
+            )
             return {
                 "success": True,
                 "missions": missions_list,

@@ -140,7 +140,7 @@ export default function Topbar({
           style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer" }}
         >
           <span className="operator-avatar">{initials}</span>
-          <span className="operator-name">{displayName}</span>
+          {currentUser && <span className="operator-name" style={{ whiteSpace: "nowrap" }}>{displayName}</span>}
           {currentUser ? (
             displayRole ? (
               <span style={{
