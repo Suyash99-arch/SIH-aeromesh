@@ -4149,9 +4149,14 @@ async def get_mission_video(mission_id: str, request: Request):
             if p_raw.is_file() and is_safe_path(p_raw) and p_raw not in candidate_files:
                 candidate_files.append(p_raw)
 
+    from backend.asset_resolver import resolve_video_path, video_content_type
     for cand in candidate_files:
         if cand.is_file() and cand.stat().st_size > 0:
-            return ranged_file_response(cand, request, content_type="video/mp4")
+            return ranged_file_response(cand, request, content_type=video_content_type(cand))
+
+    resolved = resolve_video_path(mission_id, prefer_proxy=False, data_dir=DATA_DIR, missions_dir=MISSIONS_DIR, mission_data=mission.data)
+    if resolved and is_safe_path(resolved):
+        return ranged_file_response(resolved, request, content_type=video_content_type(resolved))
 
     return get_artifact_status_response(mission, "video")
 
@@ -4295,7 +4300,8 @@ async def get_mission_video_proxy(mission_id: str, request: Request):
         asyncio.create_task(_run_bg_proxy(mission_id, original_path, mission_dir))
 
     # Fast immediate response: fall back to original video (with HTTP range support)
-    return ranged_file_response(original_path, request, content_type="video/mp4")
+    from backend.asset_resolver import video_content_type
+    return ranged_file_response(original_path, request, content_type=video_content_type(original_path))
 
 
 

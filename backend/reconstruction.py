@@ -3117,102 +3117,21 @@ def clean_mission_reconstruction_outputs(mission_id: str) -> None:
 
 
 def get_reconstruction_mesh_path(mission_id: str) -> Optional[Path]:
-    """Locate surface mesh file for a mission only if COLMAP model registered >= 3 cameras."""
-    recon_dirs = [
-        MISSIONS_DIR / mission_id,
-        MISSIONS_DIR / mission_id / "reconstruction",
-        DATA_DIR / "objects" / "missions" / mission_id,
-        DATA_DIR / "objects" / "missions" / mission_id / "reconstruction",
-    ]
-    
-    # Verify registered cameras count before returning any mesh
-    meta_json = MISSIONS_DIR / mission_id / "reconstruction" / "reconstruction_metadata.json"
-    if not meta_json.exists():
-        meta_json = DATA_DIR / "objects" / "missions" / mission_id / "reconstruction" / "reconstruction_metadata.json"
-    if meta_json.exists():
-        try:
-            with open(meta_json, "r", encoding="utf-8") as f:
-                meta = json.load(f)
-            tier_used = int(meta.get("tier_used") or 0)
-            if tier_used not in (3, 4):
-                if int(meta.get("registered_cameras", 0)) < 3 or meta.get("success") is False or meta.get("status") == "FAILED":
-                    return None
-        except Exception:
-            return None
-
-    for recon_dir in recon_dirs:
-        candidates = [
-            recon_dir / "dense_mesh.glb",
-            recon_dir / "model" / "dense_mesh.glb",
-            recon_dir / "mesh.glb",
-            recon_dir / "model" / "mesh.glb",
-            recon_dir / "dense_mesh.ply",
-            recon_dir / "model" / "dense_mesh.ply",
-            recon_dir / "mesh.ply",
-            recon_dir / "surface_mesh.ply",
-            recon_dir / "model" / "mesh.ply",
-            recon_dir / "dense" / "mesh_poisson.ply",
-            recon_dir / "mesh_poisson.ply",
-        ]
-        for candidate in candidates:
-            if candidate.exists():
-                return candidate
-    return None
+    """Locate surface mesh file for a mission via unified asset resolver."""
+    from backend.asset_resolver import resolve_mesh_path
+    return resolve_mesh_path(mission_id, data_dir=DATA_DIR, missions_dir=MISSIONS_DIR)
 
 
 def get_reconstruction_pointcloud_path(mission_id: str, pointcloud_type: Optional[str] = None, download: bool = False) -> Optional[Path]:
-    """Locate sparse or dense point cloud file for a mission only if COLMAP registered >= 3 cameras."""
-    recon_dirs = [
-        MISSIONS_DIR / mission_id,
-        MISSIONS_DIR / mission_id / "reconstruction",
-        DATA_DIR / "objects" / "missions" / mission_id,
-        DATA_DIR / "objects" / "missions" / mission_id / "reconstruction",
-    ]
-    if pointcloud_type == "dense":
-        for recon_dir in recon_dirs:
-            if not download:
-                preview_cands = [
-                    recon_dir / "dense_point_cloud_preview.ply",
-                    recon_dir / "model" / "dense_point_cloud_preview.ply",
-                ]
-                for cand in preview_cands:
-                    if cand.exists():
-                        return cand
-            dense_cands = [
-                recon_dir / "dense_point_cloud.ply",
-                recon_dir / "model" / "dense_point_cloud.ply",
-            ]
-            for cand in dense_cands:
-                if cand.exists():
-                    return cand
-    
-    meta_json = MISSIONS_DIR / mission_id / "reconstruction" / "reconstruction_metadata.json"
-    if not meta_json.exists():
-        meta_json = DATA_DIR / "objects" / "missions" / mission_id / "reconstruction" / "reconstruction_metadata.json"
-    if meta_json.exists():
-        try:
-            with open(meta_json, "r", encoding="utf-8") as f:
-                meta = json.load(f)
-            tier_used = int(meta.get("tier_used") or 0)
-            if tier_used not in (3, 4):
-                if int(meta.get("registered_cameras", 0)) < 3 or meta.get("success") is False or meta.get("status") == "FAILED":
-                    return None
-        except Exception:
-            return None
-
-    for recon_dir in recon_dirs:
-        candidates = [
-            recon_dir / "point_cloud.ply",
-            recon_dir / "sparse_points.ply",
-            recon_dir / "point-cloud.ply",
-            recon_dir / "model" / "point_cloud.ply",
-            recon_dir / "pinhole_model" / "model_0.ply",
-            recon_dir / "dense" / "sparse_with_normals.ply",
-        ]
-        for candidate in candidates:
-            if candidate.exists():
-                return candidate
-    return None
+    """Locate sparse or dense point cloud file for a mission via unified asset resolver."""
+    from backend.asset_resolver import resolve_pointcloud_path
+    return resolve_pointcloud_path(
+        mission_id,
+        pointcloud_type=pointcloud_type,
+        download=download,
+        data_dir=DATA_DIR,
+        missions_dir=MISSIONS_DIR,
+    )
 
 
 def get_reconstruction_metadata(mission_id: str) -> Optional[Dict[str, Any]]:

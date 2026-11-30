@@ -2020,6 +2020,24 @@ export default function ReconstructionViewer({
             </button>
           </div>
         )}
+        {!isReal && !contextUnavailable && artifactsStatus !== null && (
+          <div
+            role="status"
+            style={{
+              position: "absolute",
+              inset: 0,
+              zIndex: 25,
+              display: "grid",
+              placeItems: "center",
+              background: "rgba(6, 16, 23, 0.78)",
+              color: "#cbd5e1",
+              fontSize: "14px",
+              pointerEvents: "none",
+            }}
+          >
+            No 3D data for this mission
+          </div>
+        )}
 
         {/* Tier 4 Honest Warning Banner */}
         {(tierUsed === 4 || qualityLabel === "Geometric Proxy") && (
