@@ -270,12 +270,30 @@ class CameraMotionEstimator:
         )
 
 
+def compute_crop_hsv_hist(frame: Any, bbox: list[float]) -> Any:
+    """Compute a normalized 16x8 HS histogram for lightweight appearance re-identification."""
+    import cv2
+    import numpy as np
+
+    h, w = frame.shape[:2]
+    x1, y1 = max(0, int(bbox[0])), max(0, int(bbox[1]))
+    x2, y2 = min(w, int(bbox[2])), min(h, int(bbox[3]))
+    if x2 - x1 < 4 or y2 - y1 < 4:
+        return None
+    hsv = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+    hist = cv2.calcHist([hsv], [0, 1], None, [16, 8], [0, 180, 0, 256])
+    cv2.normalize(hist, hist, 0, 1, cv2.NORM_MINMAX)
+    return hist.astype(np.float32)
+
+
 def stitch_tracklets(
     records: list[DetectionRecord],
     camera_motions_by_frame: dict[int, CameraMotion] | None = None,
     max_gap_seconds: float = 3.5,
     max_spatial_distance: float = 250.0,
     max_area_ratio_diff: float = 0.50,
+    appearance_hists: dict[tuple[str, str], Any] | None = None,
+    min_appearance_sim: float = 0.35,
 ) -> tuple[list[DetectionRecord], int]:
     """Conservatively stitch broken tracklet fragments of the same physical object.
 
@@ -323,6 +341,8 @@ def stitch_tracklets(
         summaries[tid] = {
             "track_id": tid,
             "class_name": first_obs.class_name,
+            "first_frame_str": first_obs.frame_id,
+            "last_frame_str": last_obs.frame_id,
             "first_timestamp": first_obs.timestamp,
             "last_timestamp": last_obs.timestamp,
             "first_frame": int(first_obs.frame_id),
@@ -380,7 +400,17 @@ def stitch_tracklets(
 
             effective_dist = min(dist_pred, dist_cam_only, dist_direct)
             if effective_dist <= max_spatial_distance:
-                score = effective_dist + gap * 20.0
+                app_penalty = 0.0
+                if appearance_hists is not None:
+                    import cv2
+                    ha = appearance_hists.get((tA["last_frame_str"], track_ids[i]))
+                    hb = appearance_hists.get((tB["first_frame_str"], track_ids[j]))
+                    if ha is not None and hb is not None:
+                        sim = float(cv2.compareHist(ha, hb, cv2.HISTCMP_CORREL))
+                        if sim < min_appearance_sim:
+                            continue
+                        app_penalty = (1.0 - max(0.0, sim)) * 40.0
+                score = effective_dist + gap * 20.0 + app_penalty
                 candidates.append((score, track_ids[i], track_ids[j]))
 
     candidates.sort(key=lambda x: x[0])

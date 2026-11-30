@@ -47,3 +47,16 @@ def test_classify_object_motion_state_requires_world_evidence():
     assert classify_object_motion_state(static_pts, evidence_count=3) == "STATIC"
     moving_pts = [[0.0, 0.0, 0.0], [2.5, 0.0, 1.0], [5.2, 0.0, 2.1]]
     assert classify_object_motion_state(moving_pts, evidence_count=3) == "MOVING"
+
+
+def test_sky_context_filter_drops_flag_in_sky():
+    import numpy as np
+    # Blue sky BGR (220, 160, 100) with a dark object in the center
+    frame = np.full((200, 200, 3), (220, 160, 100), dtype=np.uint8)
+    frame[80:110, 80:110] = (20, 20, 30)
+    recs = [DetectionRecord("0", "van", 0.85, [80, 80, 110, 110], 0.0)]
+    assert filter_aerial_detections(recs, 200, 200, frame=frame) == []
+
+    # Ground/asphalt BGR (60, 65, 70) keeps the vehicle
+    road_frame = np.full((200, 200, 3), (60, 65, 70), dtype=np.uint8)
+    assert len(filter_aerial_detections(recs, 200, 200, frame=road_frame)) == 1
