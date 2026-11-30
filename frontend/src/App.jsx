@@ -280,6 +280,19 @@ export default function App() {
         } else {
           setMission(null);
           if (nextMission?.hasError) {
+            if (nextMission.error === "BACKEND_UNAVAILABLE" || nextMission.backendUnavailable) {
+              setToast({ type: "info", message: nextMission.detail || "Backend is waking up. Retrying..." });
+              if (pollAttempts < maxPollAttempts) {
+                pollTimer = setTimeout(() => {
+                  if (active) {
+                    pollAttempts += 1;
+                    backoffMs = Math.min(backoffMs * 1.7, 20_000);
+                    fetchMission(true);
+                  }
+                }, backoffMs);
+              }
+              return;
+            }
             setMissionId("");
             if (nextMission.error === "AUTH_REQUIRED") {
               setSuppressAutoMission(true);

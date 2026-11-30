@@ -2028,7 +2028,7 @@ export default function ReconstructionViewer({
               color: "#94a3b8",
               textAlign: "center",
               padding: "24px",
-              zIndex: 10,
+              zIndex: 30,
               pointerEvents: "auto",
             }}
           >
@@ -2036,7 +2036,60 @@ export default function ReconstructionViewer({
               <div style={{ color: "#94a3b8", fontSize: "13px", maxWidth: "380px", lineHeight: 1.5 }}>
                 {t("reconstruction.noActiveMission", "Select or create a mission to inspect its 3D reconstruction.")}
               </div>
-            ) : mission?.status === "failed" || mission?.processing?.status === "failed" || mission?.status === "RECONSTRUCTION_FAILED" || (mission?.reconstruction?.registered_cameras || 0) < 3 ? (
+            ) : mission?.status === "processing" || mission?.processing?.status === "processing" || mission?.status === "queued" || artifactsStatus?.mesh?.status === "processing" ? (
+              <>
+                <div className="spinner" style={{ width: 28, height: 28, marginBottom: 14, borderTopColor: "#38bdf8" }} />
+                <h4 style={{ margin: "0 0 6px 0", color: "#38bdf8", fontSize: "14px", fontWeight: 700 }}>
+                  Reconstruction In Progress
+                </h4>
+                <p style={{ margin: 0, fontSize: "12px", maxWidth: "340px", color: "#cbd5e1" }}>
+                  {artifactsStatus?.mesh?.reason || mission?.processing?.step || mission?.processing?.message || "Running dense SfM & photogrammetry..."} ({mission?.progress || 0}%)
+                </p>
+              </>
+            ) : ["not_run", "video_uploaded", "uploaded", "created", "draft"].includes(String(mission?.status || "").toLowerCase()) || mission?.processing?.heavy_reconstruction_available === false ? (
+              <>
+                <svg
+                  width="36"
+                  height="36"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#38bdf8"
+                  strokeWidth="1.5"
+                  style={{ marginBottom: "12px", opacity: 0.85 }}
+                >
+                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                  <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                  <line x1="12" y1="22.08" x2="12" y2="12" />
+                </svg>
+                <h4 style={{ margin: "0 0 6px 0", color: "#f1f5f9", fontSize: "14px", fontWeight: 600 }}>
+                  {mission?.processing?.heavy_reconstruction_available === false
+                    ? "3D Reconstruction Requires Full Compute Profile"
+                    : "3D Reconstruction Not Run"}
+                </h4>
+                <p style={{ margin: "0 0 14px 0", fontSize: "12px", maxWidth: "380px", lineHeight: 1.5, color: "#94a3b8" }}>
+                  {mission?.processing?.heavy_reconstruction_available === false
+                    ? "This deployment runs in lightweight API mode. Run the local worker/full compute profile to generate the 3D mesh and spatial detections."
+                    : (mission?.failure_reason || mission?.reconstruction?.error || "Processing pipeline has not been initiated for this video.")}
+                </p>
+                {onTriggerProcessing && mission?.processing?.heavy_reconstruction_available !== false && (
+                  <button
+                    onClick={() => onTriggerProcessing(mission?.id)}
+                    style={{
+                      background: "rgba(56, 189, 248, 0.15)",
+                      border: "1px solid rgba(56, 189, 248, 0.4)",
+                      color: "#38bdf8",
+                      borderRadius: "6px",
+                      padding: "8px 16px",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Start 3D Reconstruction
+                  </button>
+                )}
+              </>
+            ) : mission?.status === "failed" || mission?.processing?.status === "failed" || mission?.status === "RECONSTRUCTION_FAILED" || mission?.status === "INTERRUPTED" || ((mission?.reconstruction?.total_images || 0) > 0 && (mission?.reconstruction?.registered_cameras || 0) < 3) ? (
               <>
                 <svg
                   width="40"
@@ -2080,16 +2133,6 @@ export default function ReconstructionViewer({
                     Retry with different settings
                   </button>
                 )}
-              </>
-            ) : mission?.status === "processing" || mission?.processing?.status === "processing" || artifactsStatus?.mesh?.status === "processing" ? (
-              <>
-                <div className="spinner" style={{ width: 28, height: 28, marginBottom: 14, borderTopColor: "#38bdf8" }} />
-                <h4 style={{ margin: "0 0 6px 0", color: "#38bdf8", fontSize: "14px", fontWeight: 700 }}>
-                  Reconstruction In Progress
-                </h4>
-                <p style={{ margin: 0, fontSize: "12px", maxWidth: "340px", color: "#cbd5e1" }}>
-                  {artifactsStatus?.mesh?.reason || mission?.processing?.step || mission?.processing?.message || "Running dense SfM & photogrammetry..."} ({mission?.progress || 0}%)
-                </p>
               </>
             ) : (
               <>
