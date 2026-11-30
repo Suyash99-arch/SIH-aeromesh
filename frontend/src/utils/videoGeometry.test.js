@@ -105,3 +105,26 @@ test("computeRenderedVideoRect - handles videoWidth = 0 safely without NaN", () 
   const mapped = mapBboxToRenderedRect([0.1, 0.1, 0.5, 0.5], rect);
   assert.ok(mapped && Number.isFinite(mapped.x) && Number.isFinite(mapped.w));
 });
+
+test("mapBboxToRenderedRect - supports portrait, 4:3, odd, and ultra-wide aspect ratios", () => {
+  const cases = [
+    { vw: 1920, vh: 1080, ew: 1280, eh: 720 },
+    { vw: 1080, vh: 1920, ew: 1280, eh: 720 },
+    { vw: 640, vh: 480, ew: 1280, eh: 720 },
+    { vw: 1279, vh: 719, ew: 800, eh: 600 },
+    { vw: 2560, vh: 1080, ew: 1000, eh: 1000 },
+  ];
+  for (const c of cases) {
+    const rect = computeRenderedVideoRect({
+      videoWidth: c.vw,
+      videoHeight: c.vh,
+      elementWidth: c.ew,
+      elementHeight: c.eh,
+      objectFit: "contain",
+    });
+    const normBox = mapBboxToRenderedRect([0.25, 0.25, 0.75, 0.75], rect);
+    assert.ok(normBox && Number.isFinite(normBox.w) && normBox.w > 0);
+    const pxBox = mapBboxToRenderedRect([10, 10, Math.floor(c.vw / 2), Math.floor(c.vh / 2)], rect);
+    assert.ok(pxBox && Number.isFinite(pxBox.h) && pxBox.h > 0);
+  }
+});

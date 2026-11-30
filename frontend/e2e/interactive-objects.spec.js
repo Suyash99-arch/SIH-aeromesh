@@ -1,9 +1,11 @@
 import { test, expect } from "@playwright/test";
 
-const missionId = "72452997-c43e-40ca-8fa0-bace0476e4ee";
-
 test.describe("Section E: Interactive Objects End-to-End Verification", () => {
-  test("mission 02 interactive flow with 0 console errors, no WebGL loss, video card, 3D card, and static filter", async ({ page }) => {
+  test("interactive flow with 0 console errors, no WebGL loss, video card, 3D card, and static filter", async ({ page, request }) => {
+    const missionsRes = await request.get("http://127.0.0.1:8000/api/v1/missions");
+    const missionsJson = await missionsRes.json();
+    const missionId = (missionsJson.missions || []).find((m) => m.status === "complete" || m.status === "completed")?.id || missionsJson.missions?.[0]?.id;
+    expect(missionId).toBeTruthy();
     const consoleErrors = [];
     let webglContextLost = false;
 
