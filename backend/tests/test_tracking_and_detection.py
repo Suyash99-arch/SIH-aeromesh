@@ -54,9 +54,13 @@ def test_sky_context_filter_drops_flag_in_sky():
     # Blue sky BGR (220, 160, 100) with a dark object in the center
     frame = np.full((200, 200, 3), (220, 160, 100), dtype=np.uint8)
     frame[80:110, 80:110] = (20, 20, 30)
-    recs = [DetectionRecord("0", "van", 0.85, [80, 80, 110, 110], 0.0)]
-    assert filter_aerial_detections(recs, 200, 200, frame=frame) == []
+    # Low-conf or small non-exempt object surrounded by sky is dropped
+    sky_fp = [DetectionRecord("0", "van", 0.65, [80, 80, 110, 110], 0.0)]
+    assert filter_aerial_detections(sky_fp, 200, 200, frame=frame) == []
+    # Exempt class (person on ridge) against sky is kept
+    person_ridge = [DetectionRecord("0", "person", 0.65, [80, 80, 110, 110], 0.0)]
+    assert len(filter_aerial_detections(person_ridge, 200, 200, frame=frame)) == 1
 
     # Ground/asphalt BGR (60, 65, 70) keeps the vehicle
     road_frame = np.full((200, 200, 3), (60, 65, 70), dtype=np.uint8)
-    assert len(filter_aerial_detections(recs, 200, 200, frame=road_frame)) == 1
+    assert len(filter_aerial_detections(sky_fp, 200, 200, frame=road_frame)) == 1

@@ -11,6 +11,13 @@ from .detection import (
     resolve_allowed_classes,
     suppress_tile_duplicates,
 )
+from .pipeline_config import (
+    TRACK_IOU_THRESHOLD,
+    TRACK_MAX_MISSED_FRAMES,
+    TRACK_MIN_APPEARANCE_SIM,
+    TRACK_STITCH_MAX_DIST_PX,
+    TRACK_STITCH_MAX_GAP_S,
+)
 
 
 @dataclass
@@ -45,7 +52,7 @@ class TrackRecord:
 class ByteTrackAdapter:
     """Deterministic adapter boundary for Ultralytics ByteTrack/BoT-SORT output."""
 
-    def __init__(self, max_missed_frames: int = 6, iou_threshold: float = 0.25):
+    def __init__(self, max_missed_frames: int = TRACK_MAX_MISSED_FRAMES, iou_threshold: float = TRACK_IOU_THRESHOLD):
         self.max_missed_frames = max_missed_frames
         self.iou_threshold = iou_threshold
         self.active: list[TrackRecord] = []
@@ -289,11 +296,11 @@ def compute_crop_hsv_hist(frame: Any, bbox: list[float]) -> Any:
 def stitch_tracklets(
     records: list[DetectionRecord],
     camera_motions_by_frame: dict[int, CameraMotion] | None = None,
-    max_gap_seconds: float = 3.5,
-    max_spatial_distance: float = 250.0,
+    max_gap_seconds: float = TRACK_STITCH_MAX_GAP_S,
+    max_spatial_distance: float = TRACK_STITCH_MAX_DIST_PX,
     max_area_ratio_diff: float = 0.50,
     appearance_hists: dict[tuple[str, str], Any] | None = None,
-    min_appearance_sim: float = 0.35,
+    min_appearance_sim: float = TRACK_MIN_APPEARANCE_SIM,
 ) -> tuple[list[DetectionRecord], int]:
     """Conservatively stitch broken tracklet fragments of the same physical object.
 
