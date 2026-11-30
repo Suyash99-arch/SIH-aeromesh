@@ -18,6 +18,7 @@ import {
   measureObject3D,
   getExportGeoJsonUrl,
   resolveAssetUrl,
+  resolveMediaUrl,
   fetchMissionMarkings,
   createMissionMarking,
   deleteMissionMarking,
@@ -857,16 +858,16 @@ export default function MissionAnalysisWorkspace({ mission, notice }) {
           mission={mission}
           meshUrl={
             reconstructionMeta?.mesh_url
-              ? resolveAssetUrl(reconstructionMeta.mesh_url)
+              ? resolveMediaUrl(reconstructionMeta.mesh_url)
               : mission?.reconstruction?.mesh_url
-                ? resolveAssetUrl(mission.reconstruction.mesh_url)
+                ? resolveMediaUrl(mission.reconstruction.mesh_url)
                 : null
           }
           pointCloudUrl={
             reconstructionMeta?.point_cloud_url
-              ? resolveAssetUrl(reconstructionMeta.point_cloud_url)
+              ? resolveMediaUrl(reconstructionMeta.point_cloud_url)
               : mission?.reconstruction?.point_cloud_url
-                ? resolveAssetUrl(mission.reconstruction.point_cloud_url)
+                ? resolveMediaUrl(mission.reconstruction.point_cloud_url)
                 : null
           }
           reconstructionMeta={reconstructionMeta}

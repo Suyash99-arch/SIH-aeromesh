@@ -166,8 +166,14 @@ const fallbackMission = {
   recommendations: ["Upload an aerial video to initiate photogrammetric reconstruction."],
 };
 
+export const MEDIA_BASE_URL = (import.meta.env?.VITE_MEDIA_BASE_URL || "").trim().replace(/\/+$/, "") || BACKEND_URL;
+
 export function resolveAssetUrl(url) {
   return joinApiUrl(BACKEND_URL, url);
+}
+
+export function resolveMediaUrl(url) {
+  return joinApiUrl(MEDIA_BASE_URL, url);
 }
 
 export async function fetchArtifactsStatus(missionId) {
@@ -276,9 +282,9 @@ function normalizeMission(rawMission = {}) {
     video: {
       ...videoMeta,
       uploaded: videoUploaded,
-      url: resolveAssetUrl(videoUrl),
-      proxy_url: videoUploaded ? resolveAssetUrl(videoMeta.proxy_url || (mId ? `/api/v1/missions/${mId}/video/proxy` : "")) : "",
-      original_url: videoUploaded ? resolveAssetUrl(videoMeta.original_url || videoUrl) : "",
+      url: resolveMediaUrl(videoUrl),
+      proxy_url: videoUploaded ? resolveMediaUrl(videoMeta.proxy_url || (mId ? `/api/v1/missions/${mId}/video/proxy` : "")) : "",
+      original_url: videoUploaded ? resolveMediaUrl(videoMeta.original_url || videoUrl) : "",
     },
     objects: objectsObj,
     telemetry: (rawMission.telemetry && Object.keys(rawMission.telemetry).length > 0)
@@ -319,14 +325,14 @@ function normalizeMission(rawMission = {}) {
     assets: {
       ...(baseDefaults.assets || {}),
       ...(rawMission.assets || {}),
-      video: videoUploaded ? resolveAssetUrl(videoUrl || rawMission.assets?.video || "") : "",
-      video_proxy: videoUploaded ? resolveAssetUrl(rawMission.assets?.video_proxy || videoMeta.proxy_url || (mId ? `/api/v1/missions/${mId}/video/proxy` : "")) : "",
-      pointCloud: resolveAssetUrl(
+      video: videoUploaded ? resolveMediaUrl(videoUrl || rawMission.assets?.video || "") : "",
+      video_proxy: videoUploaded ? resolveMediaUrl(rawMission.assets?.video_proxy || videoMeta.proxy_url || (mId ? `/api/v1/missions/${mId}/video/proxy` : "")) : "",
+      pointCloud: resolveMediaUrl(
         rawMission.reconstruction?.point_cloud_url ||
           rawMission.assets?.pointCloud ||
           "",
       ),
-      mesh: resolveAssetUrl(
+      mesh: resolveMediaUrl(
         rawMission.reconstruction?.mesh_url ||
           rawMission.assets?.mesh ||
           "",

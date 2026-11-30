@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
-import { resolveAssetUrl, fetchArtifactsStatus, uploadVideoChunk, uploadVideo, getMission, getUploadConfig } from "../../api/missions.js";
+import { resolveAssetUrl, resolveMediaUrl, fetchArtifactsStatus, uploadVideoChunk, uploadVideo, getMission, getUploadConfig } from "../../api/missions.js";
 import Icon from "../ui/Icon";
 import { useUI } from "../../context/UIContext";
 import { computeRenderedVideoRect, mapBboxToRenderedRect } from "../../utils/videoGeometry.js";
@@ -109,8 +109,10 @@ export default function VideoPlayer({
   }, [attemptIndex, customOverrideUrl, videoAvailable, proxyUrl, directUrl, retryCount]);
 
   const videoSrc = useMemo(() => {
-    return activeCandidateUrl ? resolveAssetUrl(activeCandidateUrl) : "";
+    return activeCandidateUrl ? resolveMediaUrl(activeCandidateUrl) : "";
   }, [activeCandidateUrl]);
+
+  const [wakingServer, setWakingServer] = useState(false);
 
   // Reset states on mission change
   useEffect(() => {
@@ -118,6 +120,7 @@ export default function VideoPlayer({
     setRetryCount(0);
     setCustomOverrideUrl(null);
     setFailed(false);
+    setWakingServer(false);
     setErrorMessage("");
     setSelectedFile(null);
     setIsUploading(false);
@@ -137,32 +140,45 @@ export default function VideoPlayer({
     }
   }, [videoSrc]);
 
-  // Watchdog guard: never stay as an unexplained black/loading box
+  // Watchdog guard: retry during Render cold start (30-50s) before failing
   useEffect(() => {
     if (!videoSrc || failed) return;
     const timer = setTimeout(() => {
-      // If after 8 seconds, the video element is still loading and has duration 0
       if (loading && duration === 0) {
-        if (attemptIndex === 0 && directUrl && directUrl !== proxyUrl) {
+        if (retryCount < 3) {
+          setWakingServer(true);
+          setRetryCount((c) => c + 1);
+        } else if (attemptIndex === 0 && directUrl && directUrl !== proxyUrl) {
           console.warn("[VideoPlayer] Stream load watchdog triggered for proxy; falling back to direct video.");
+          setWakingServer(false);
           setAttemptIndex(1);
         } else {
+          setWakingServer(false);
           setLoading(false);
           setFailed(true);
           setErrorMessage("Flight video stream timed out or is not playable by your browser. Please retry or re-upload.");
         }
       }
-    }, 8000);
+    }, 12000);
     return () => clearTimeout(timer);
-  }, [videoSrc, loading, duration, attemptIndex, directUrl, proxyUrl, failed]);
+  }, [videoSrc, loading, duration, attemptIndex, directUrl, proxyUrl, failed, retryCount]);
 
   // ------------------------------------------------------------------
   // Video Error & Automatic Fallback Handler
   // ------------------------------------------------------------------
   const handleVideoError = () => {
-    setLoading(false);
     setPlaying(false);
 
+    if (retryCount < 3) {
+      setWakingServer(true);
+      setTimeout(() => {
+        setRetryCount((c) => c + 1);
+      }, 5000);
+      return;
+    }
+
+    setWakingServer(false);
+    setLoading(false);
     if (attemptIndex === 0 && directUrl && directUrl !== proxyUrl) {
       console.warn(`[VideoPlayer] Proxy stream failed for mission ${mission?.id}. Falling back to direct video URL.`);
       setAttemptIndex(1);
@@ -752,15 +768,15 @@ export default function VideoPlayer({
       </div>
 
       <video
-        key={`${mission?.id}-${attemptIndex}-${customOverrideUrl}`}
+        key={`${mission?.id}-${attemptIndex}-${retryCount}-${customOverrideUrl}`}
         ref={videoRef}
         className="mission-video-element"
         src={videoSrc}
         preload="metadata"
         playsInline
         muted
-        onCanPlay={() => { setLoading(false); setBuffering(false); }}
-        onLoadedMetadata={(e) => { setDuration(e.currentTarget.duration); setLoading(false); }}
+        onCanPlay={() => { setLoading(false); setWakingServer(false); setBuffering(false); }}
+        onLoadedMetadata={(e) => { setDuration(e.currentTarget.duration); setLoading(false); setWakingServer(false); }}
         onWaiting={() => setBuffering(true)}
         onPlaying={() => setBuffering(false)}
         onTimeUpdate={handleTimeUpdate}
@@ -771,6 +787,11 @@ export default function VideoPlayer({
         onSeeked={() => { userSeekingRef.current = false; setBuffering(false); }}
         onError={handleVideoError}
       />
+      {loading && wakingServer && !failed && (
+        <div role="status" style={{ position: "absolute", top: 12, left: 12, zIndex: 15, padding: "6px 12px", borderRadius: 6, background: "rgba(15, 23, 42, 0.85)", color: "#38d7ff", fontSize: 12, fontWeight: 600 }}>
+          Waking media server…
+        </div>
+      )}
 
       {/* Object Detection Bounding Box Overlay Canvas (Interactive: B3) */}
       <canvas
