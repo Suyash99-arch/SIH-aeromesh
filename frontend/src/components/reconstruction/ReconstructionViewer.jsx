@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import * as THREE from "three";
+import { fitBoxDimensionsAndHeading, getClassBoxColor, selectVisibleBoxes } from "./boxMath";
 import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
@@ -810,9 +811,17 @@ function SemanticObjects3D({ objects, selectedId, onSelect, layers }) {
     }
   }, [safeObjects]);
 
+  const [hoveredId, setHoveredId] = useState(null);
+  const visibleObjects = useMemo(
+    () => selectVisibleBoxes(safeObjects, { maxVisible: 24, selectedId, minConfidence: 0 }),
+    [safeObjects, selectedId],
+  );
+
+  if (visibleObjects.length === 0) return null;
+
   return (
     <group>
-      {safeObjects.map((obj, i) => {
+      {visibleObjects.map((obj, i) => {
         if (!obj.position_3d || obj.association_status === "REJECTED")
           return null;
 
@@ -876,30 +885,30 @@ function SemanticObjects3D({ objects, selectedId, onSelect, layers }) {
               ? "#22d3ee"
               : "#a855f7";
 
-        const color = isSelected ? "#fbbf24" : isLowConf ? "#64748b" : baseColor;
-        const markerRadius = isSelected ? 0.35 : isLowConf ? 0.12 : 0.22;
-        const markerOpacity = isLowConf && !isSelected ? 0.35 : 0.95;
-        const emissiveIntensity = isSelected ? 1.0 : isLowConf ? 0.1 : 0.5;
+        const color = getClassBoxColor(cls, { isSelected, isLowConf, motionState });
+        const markerRadius = isSelected ? 0.30 : isLowConf ? 0.12 : 0.18;
+        const markerOpacity = isLowConf && !isSelected ? 0.35 : 0.90;
+        const emissiveIntensity = isSelected ? 1.0 : isLowConf ? 0.1 : 0.45;
+        const objKey = obj.object_id || obj.track_id || i;
+        const isHovered = hoveredId === objKey;
 
-        // Dimensions per class
-        const boxDim =
-          cls === "bus" || cls === "truck"
-            ? [2.4, 2.2, 5.5]
-            : cls === "van"
-              ? [1.9, 1.7, 4.0]
-              : cls === "motorcycle"
-                ? [0.8, 1.1, 1.9]
-                : [1.8, 1.3, 3.4];
-
+        const { dimensions: boxDim, yaw } = fitBoxDimensionsAndHeading(obj);
         const bldDim = obj.dimensions || [7.5, 7.5, 4.4];
-        const chassisH = boxDim[1] * 0.5;
-        const cabinH = boxDim[1] * 0.45;
-        const bodyColor = isSelected ? "#fbbf24" : motionState === "MOVING" ? "#ea580c" : "#0284c7";
+        const activeDim = isBuilding ? bldDim : boxDim;
 
         return (
           <group
-            key={obj.object_id || i}
-            position={[x, y, z]}
+            key={objKey}
+            position={[x, y + 0.02, z]}
+            rotation={[0, yaw, 0]}
+            onPointerOver={(e) => {
+              e.stopPropagation();
+              setHoveredId(objKey);
+            }}
+            onPointerOut={(e) => {
+              e.stopPropagation();
+              setHoveredId((prev) => (prev === objKey ? null : prev));
+            }}
             onClick={(e) => {
               e.stopPropagation();
               if (onSelect) onSelect(obj);
@@ -919,97 +928,29 @@ function SemanticObjects3D({ objects, selectedId, onSelect, layers }) {
               />
             </mesh>
 
-            {/* Complete 3D Vehicle Primitive Geometry (sitting directly on road) */}
-            {isVehicle && layers?.vehicles !== false && (
-              <group position={[0, 0, 0]}>
-                {/* 1. Main Vehicle Lower Chassis */}
-                <mesh position={[0, chassisH / 2, 0]}>
-                  <boxGeometry args={[boxDim[0], chassisH, boxDim[2]]} />
-                  <meshStandardMaterial
-                    color={bodyColor}
-                    metalness={0.75}
-                    roughness={0.35}
-                  />
-                </mesh>
-
-                {/* 2. Sleek Passenger Cabin & Windshield */}
-                <mesh position={[0, chassisH + cabinH / 2, -boxDim[2] * 0.08]}>
-                  <boxGeometry args={[boxDim[0] * 0.85, cabinH, boxDim[2] * 0.55]} />
-                  <meshStandardMaterial
-                    color="#0f172a"
-                    metalness={0.9}
-                    roughness={0.1}
-                    transparent
-                    opacity={0.85}
-                  />
-                </mesh>
-
-                {/* 3. Glowing Headlights (Front: +Z) */}
-                <mesh position={[-boxDim[0] * 0.32, chassisH * 0.6, boxDim[2] * 0.51]}>
-                  <boxGeometry args={[0.3, 0.15, 0.05]} />
-                  <meshStandardMaterial color="#fef08a" emissive="#fef08a" emissiveIntensity={1.4} />
-                </mesh>
-                <mesh position={[boxDim[0] * 0.32, chassisH * 0.6, boxDim[2] * 0.51]}>
-                  <boxGeometry args={[0.3, 0.15, 0.05]} />
-                  <meshStandardMaterial color="#fef08a" emissive="#fef08a" emissiveIntensity={1.4} />
-                </mesh>
-
-                {/* 4. Glowing Taillights (Rear: -Z) */}
-                <mesh position={[-boxDim[0] * 0.32, chassisH * 0.6, -boxDim[2] * 0.51]}>
-                  <boxGeometry args={[0.3, 0.15, 0.05]} />
-                  <meshStandardMaterial color="#ef4444" emissive="#ef4444" emissiveIntensity={1.4} />
-                </mesh>
-                <mesh position={[boxDim[0] * 0.32, chassisH * 0.6, -boxDim[2] * 0.51]}>
-                  <boxGeometry args={[0.3, 0.15, 0.05]} />
-                  <meshStandardMaterial color="#ef4444" emissive="#ef4444" emissiveIntensity={1.4} />
-                </mesh>
-
-                {/* 5. 3D Oriented Bounding Box Cage */}
-                <mesh position={[0, boxDim[1] / 2, 0]}>
-                  <boxGeometry args={[boxDim[0] * 1.05, boxDim[1] * 1.05, boxDim[2] * 1.05]} />
+            {/* Clean Oriented 3D Bounding Box: subtle translucent fill + crisp thin edges (no z-fighting) */}
+            {(isVehicle || isPerson || isBuilding || isInfra || isVegetation) && (
+              <group position={[0, activeDim[1] / 2, 0]}>
+                <mesh>
+                  <boxGeometry args={activeDim} />
                   <meshBasicMaterial
+                    color={color}
+                    transparent
+                    opacity={isSelected ? 0.24 : isHovered ? 0.18 : isLowConf ? 0.05 : 0.10}
+                    depthWrite={false}
+                    polygonOffset
+                    polygonOffsetFactor={-1}
+                    polygonOffsetUnits={-1}
+                  />
+                </mesh>
+                <lineSegments>
+                  <edgesGeometry args={[new THREE.BoxGeometry(activeDim[0], activeDim[1], activeDim[2])]} />
+                  <lineBasicMaterial
                     color={isSelected ? "#fbbf24" : color}
-                    wireframe
                     transparent
-                    opacity={isSelected ? 0.95 : 0.4}
+                    opacity={isSelected ? 0.98 : isHovered ? 0.88 : isLowConf ? 0.35 : 0.68}
                   />
-                </mesh>
-              </group>
-            )}
-
-            {/* Complete 3D Building Volume Geometry */}
-            {isBuilding && layers?.buildings !== false && (
-              <group position={[0, 0, 0]}>
-                {/* 1. Main Facade Walls */}
-                <mesh position={[0, bldDim[1] / 2, 0]}>
-                  <boxGeometry args={bldDim} />
-                  <meshStandardMaterial
-                    color="#e2d9cc"
-                    roughness={0.7}
-                    metalness={0.1}
-                  />
-                </mesh>
-
-                {/* 2. Pitched Roof */}
-                <mesh position={[0, bldDim[1] + 1.2, 0]} rotation={[0, Math.PI / 4, 0]}>
-                  <coneGeometry args={[bldDim[0] * 0.72, 2.4, 4]} />
-                  <meshStandardMaterial
-                    color="#b9533c"
-                    roughness={0.6}
-                    metalness={0.1}
-                  />
-                </mesh>
-
-                {/* 3. Bounding Box Cage */}
-                <mesh position={[0, bldDim[1] / 2, 0]}>
-                  <boxGeometry args={[bldDim[0] * 1.02, bldDim[1] * 1.02, bldDim[2] * 1.02]} />
-                  <meshBasicMaterial
-                    color="#a78bfa"
-                    wireframe
-                    transparent
-                    opacity={isSelected ? 0.9 : 0.3}
-                  />
-                </mesh>
+                </lineSegments>
               </group>
             )}
 
@@ -1026,12 +967,12 @@ function SemanticObjects3D({ objects, selectedId, onSelect, layers }) {
               </mesh>
             )}
 
-            {/* 3D Label */}
-            {layers?.labels !== false && (isSelected || !isLowConf) && (
+            {/* 3D Label shown only on hover or selection to keep viewport decluttered */}
+            {layers?.labels !== false && (isSelected || isHovered) && (
               <Text
                 font="/fonts/space_grotesk.ttf"
-                position={[0, (isBuilding ? bldDim[1] + 2.2 : boxDim[1] + 0.8), 0]}
-                fontSize={isSelected ? 0.65 : 0.42}
+                position={[0, activeDim[1] + 0.65, 0]}
+                fontSize={isSelected ? 0.65 : 0.50}
                 color={isSelected ? "#fbbf24" : "#e2e8f0"}
                 anchorX="center"
                 anchorY="bottom"
