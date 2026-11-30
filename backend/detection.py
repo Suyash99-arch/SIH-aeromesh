@@ -4,6 +4,18 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .model_registry import ModelRecord, ModelRegistry
+from .pipeline_config import (
+    CLASS_CONFIDENCE_THRESHOLDS,
+    DETECTION_MAX_AREA_RATIO,
+    DETECTION_MAX_ASPECT_RATIO,
+    DETECTION_MIN_AREA_RATIO,
+    DETECTION_MIN_BOX_PX,
+    ENABLE_SKY_CONTEXT_FILTER,
+    SKY_FILTER_EXEMPT_CLASSES,
+    SKY_FILTER_MAX_AREA_RATIO,
+    SKY_FILTER_MAX_CONF,
+    SKY_RING_THRESHOLD,
+)
 
 DEFAULT_DETECTION_CONFIDENCE = float(os.getenv("DETECTION_CONFIDENCE", "0.35"))
 DEFAULT_DETECTION_IOU = float(os.getenv("DETECTION_IOU", "0.7"))
@@ -12,24 +24,16 @@ DEFAULT_DETECTION_IMGSZ = int(os.getenv("DETECTION_IMGSZ", "1280"))
 DEFAULT_TILE_IOU = float(os.getenv("DETECTION_TILE_IOU", "0.5"))
 DEFAULT_TILE_OVERLAP = float(os.getenv("DETECTION_TILE_OVERLAP", "0.15"))
 
-CLASS_CONFIDENCE_THRESHOLDS: dict[str, float] = {
-    "car": 0.36,
-    "van": 0.38,
-    "truck": 0.38,
-    "bus": 0.40,
-    "person": 0.42,
-    "pedestrian": 0.42,
-    "people": 0.42,
-    "bicycle": 0.44,
-    "motorcycle": 0.44,
-    "motor": 0.44,
-    "tricycle": 0.45,
-    "awning-tricycle": 0.45,
-}
 
-
-def _is_surrounded_by_sky(frame: Any, x1: float, y1: float, x2: float, y2: float) -> bool:
-    """Return True if >= 65% of the expanded ring around a bbox consists of open sky pixels."""
+def _is_surrounded_by_sky(
+    frame: Any,
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    sky_ring_threshold: float = SKY_RING_THRESHOLD,
+) -> bool:
+    """Return True if >= sky_ring_threshold of the expanded ring around a bbox is open sky."""
     import cv2
     import numpy as np
 
@@ -51,20 +55,21 @@ def _is_surrounded_by_sky(frame: Any, x1: float, y1: float, x2: float, y2: float
     blue_sky = (hsv[:, 0] >= 85) & (hsv[:, 0] <= 135) & (hsv[:, 1] >= 40) & (hsv[:, 2] >= 120)
     bright_overcast = (hsv[:, 1] <= 35) & (hsv[:, 2] >= 200)
     sky_ratio = float(np.mean(blue_sky | bright_overcast))
-    return sky_ratio >= 0.65
+    return sky_ratio >= sky_ring_threshold
 
 
 def filter_aerial_detections(
     records: Iterable["DetectionRecord"],
     img_width: int,
     img_height: int,
-    min_box_px: float = 8.0,
-    max_area_ratio: float = 0.35,
-    min_area_ratio: float = 0.00012,
-    max_aspect_ratio: float = 6.0,
+    min_box_px: float = DETECTION_MIN_BOX_PX,
+    max_area_ratio: float = DETECTION_MAX_AREA_RATIO,
+    min_area_ratio: float = DETECTION_MIN_AREA_RATIO,
+    max_aspect_ratio: float = DETECTION_MAX_ASPECT_RATIO,
     frame: Any = None,
+    enable_sky_filter: bool = ENABLE_SKY_CONTEXT_FILTER,
 ) -> list["DetectionRecord"]:
-    """Apply class-aware confidence thresholds, size/aspect sanity, and sky-context filters."""
+    """Apply class-aware confidence thresholds, size/aspect sanity, and conservative sky-context filters."""
     img_area = float(max(1, img_width * img_height))
     kept: list[DetectionRecord] = []
     for r in records:
@@ -78,12 +83,19 @@ def filter_aerial_detections(
         if bw < min_box_px or bh < min_box_px:
             continue
         area = bw * bh
-        if area < min_area_ratio * img_area or area > max_area_ratio * img_area:
+        area_ratio = area / img_area
+        if area_ratio < min_area_ratio or area_ratio > max_area_ratio:
             continue
         aspect = max(bw / max(bh, 1e-6), bh / max(bw, 1e-6))
         if aspect > max_aspect_ratio:
             continue
-        if frame is not None and _is_surrounded_by_sky(frame, x1, y1, x2, y2):
+        if (
+            enable_sky_filter
+            and frame is not None
+            and cls_key not in SKY_FILTER_EXEMPT_CLASSES
+            and (float(r.confidence) < SKY_FILTER_MAX_CONF or area_ratio < SKY_FILTER_MAX_AREA_RATIO)
+            and _is_surrounded_by_sky(frame, x1, y1, x2, y2)
+        ):
             continue
         kept.append(r)
     return kept
