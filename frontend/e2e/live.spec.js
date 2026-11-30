@@ -314,14 +314,20 @@ async function waitForUploadOutcome(page, filePath, timeout = 120_000, failedChu
     if (telemetry.completedUploads.slice(completedUploadBaseline).some((upload) =>
       upload.filename === expectedName && Number(upload.sizeBytes) === expectedSize,
     )) return true;
-    const workspaceText = await workspace.innerText().catch(() => "");
+    const workspaceText = (await workspace.isVisible().catch(() => false))
+      ? await workspace.innerText({ timeout: 500 }).catch(() => "")
+      : "";
     return telemetry.completedUploads.slice(completedUploadBaseline).some((upload) =>
       upload.filename === expectedName && Number(upload.sizeBytes) === expectedSize,
     ) || /upload failed|chunk \d+ failed|failed to fetch|network error/i.test(workspaceText) ||
       chunkFailures >= failedChunkBaseline + 6;
   }, { timeout, intervals: [500, 1000, 2000] }).toBeTruthy();
-  const statusText = await progress.innerText().catch(() => "");
-  const workspaceText = await workspace.innerText().catch(() => "");
+  const statusText = (await progress.isVisible().catch(() => false))
+    ? await progress.innerText({ timeout: 500 }).catch(() => "")
+    : "";
+  const workspaceText = (await workspace.isVisible().catch(() => false))
+    ? await workspace.innerText({ timeout: 500 }).catch(() => "")
+    : "";
   const observedChunkFailures = chunkFailureCount() - failedChunkBaseline;
   const completedUpload = telemetry.completedUploads.slice(completedUploadBaseline).find((upload) =>
     upload.filename === expectedName && Number(upload.sizeBytes) === expectedSize,
@@ -344,9 +350,9 @@ async function expectLatestMissionHasVideo(page, filePath, missionIdOverride) {
   const missionId = missionIdOverride || [...missionIds].at(-1);
   expect(missionId, "Upload completed without a mission ID").toBeTruthy();
   expect(latestAccessToken, "Mission read-back requires the authenticated access token").toBeTruthy();
-  const response = await page.request.get(`${backendUrl}/missions/${encodeURIComponent(missionId)}`, {
+  const response = await fetch(`${backendUrl}/missions/${encodeURIComponent(missionId)}`, {
     headers: { Authorization: `Bearer ${latestAccessToken}` },
-    timeout: 15_000,
+    signal: AbortSignal.timeout(15_000),
   });
   telemetry.lastMissionReadbackStatus = response.status;
   const payload = await response.json().catch(() => ({}));
@@ -778,7 +784,10 @@ test("H: guest landing and dashboard at 390px in both themes", async ({ page }) 
     }
     mobileUploadOutcomes.push(outcome);
     await snap(page, outcome.complete ? `H-${theme}-390-upload-complete` : `H-${theme}-390-upload-error`);
-    await page.getByRole("button", { name: /close/i }).last().click();
+    const closeBtn = page.locator(".incident-workspace-container").getByRole("button", { name: /close/i }).last();
+    if (await closeBtn.isVisible().catch(() => false)) {
+      await closeBtn.click();
+    }
   }
   for (const missionId of missionIds) {
     const deleted = await page.evaluate(async ({ id, apiBase }) => {
@@ -792,6 +801,7 @@ test("H: guest landing and dashboard at 390px in both themes", async ({ page }) 
     telemetry.missionCleanupStatuses ??= [];
     telemetry.missionCleanupStatuses.push(deleted);
   }
+  missionIds.clear();
   await logout(page);
   expect(mobileUploadOutcomes.every((outcome) => outcome.complete && outcome.missionShowsVideo), "Mobile upload failed in one or both themes").toBeTruthy();
 });
