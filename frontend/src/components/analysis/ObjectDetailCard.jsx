@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { resolveAssetUrl } from "../../api/missions";
+import { resolveAssetUrl, resolveMediaUrl } from "../../api/missions";
 
 export default function ObjectDetailCard({
   missionId,
@@ -190,7 +190,7 @@ export default function ObjectDetailCard({
                   }}
                 >
                   <img
-                    src={resolveAssetUrl(obs.thumb_url)}
+                    src={resolveMediaUrl(obs.thumb_url)}
                     alt={`Frame ${obs.frame_idx}`}
                     loading="lazy"
                     onError={(e) => {

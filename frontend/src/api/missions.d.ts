@@ -195,6 +195,7 @@ export interface Mission {
 export const BACKEND_URL: string;
 
 export function resolveAssetUrl(url: string | null | undefined): string;
+export function resolveMediaUrl(url: string | null | undefined): string;
 
 export function listMissions(): Promise<Mission[]>;
 

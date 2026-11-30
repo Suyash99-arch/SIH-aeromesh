@@ -3143,9 +3143,11 @@ def get_reconstruction_mesh_path(mission_id: str) -> Optional[Path]:
     for recon_dir in recon_dirs:
         candidates = [
             recon_dir / "dense_mesh.glb",
+            recon_dir / "model" / "dense_mesh.glb",
             recon_dir / "mesh.glb",
             recon_dir / "model" / "mesh.glb",
             recon_dir / "dense_mesh.ply",
+            recon_dir / "model" / "dense_mesh.ply",
             recon_dir / "mesh.ply",
             recon_dir / "surface_mesh.ply",
             recon_dir / "model" / "mesh.ply",

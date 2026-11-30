@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import Icon from "../ui/Icon";
-import { resolveAssetUrl } from "../../api/missions";
+import { resolveMediaUrl } from "../../api/missions";
 import { useUI } from "../../context/UIContext";
 
 function parseVideoResolution(resolution) {
@@ -84,11 +84,11 @@ export default function VideoFramesTab({
 }) {
   const { t } = useUI();
   const videoAvailable = mission?.video?.uploaded === true || (mission?.video?.uploaded !== false && Boolean(mission?.video?.size_bytes > 0 || mission?.video_path));
-  const videoSrc = videoAvailable ? resolveAssetUrl(
+  const videoSrc = videoAvailable ? resolveMediaUrl(
     mission?.assets?.video_proxy || mission?.video?.proxy_url ||
     (missionId ? `/api/v1/missions/${missionId}/video/proxy` : "")
   ) : "";
-  const directVideoSrc = videoAvailable ? resolveAssetUrl(
+  const directVideoSrc = videoAvailable ? resolveMediaUrl(
     mission?.assets?.video || mission?.video?.original_url || mission?.video?.url ||
     (missionId ? `/api/v1/missions/${missionId}/video` : "")
   ) : "";
@@ -197,7 +197,7 @@ export default function VideoFramesTab({
               playsInline
               preload="metadata"
               src={activeVideoSrc}
-              poster={resolveAssetUrl(safeKeyframes[0]?.url || "")}
+              poster={resolveMediaUrl(safeKeyframes[0]?.url || "")}
               className="source-video-element"
               onLoadedMetadata={() => setVideoUnavailable(false)}
               onError={() => {
@@ -363,7 +363,7 @@ export default function VideoFramesTab({
                   >
                     <div className="thumb-image-wrap">
                       <img
-                        src={resolveAssetUrl(kf.url || "")}
+                        src={resolveMediaUrl(kf.url || "")}
                         alt={`Frame ${idx + 1}`}
                         loading="lazy"
                         onError={(e) => {
@@ -414,7 +414,7 @@ export default function VideoFramesTab({
               }}
             >
               <img
-                src={resolveAssetUrl(selectedKeyframe.url || "")}
+                src={resolveMediaUrl(selectedKeyframe.url || "")}
                 alt={selectedKeyframe.frame_id}
                 style={{ width: "100%", height: "auto", display: "block" }}
                 onError={(e) => {
