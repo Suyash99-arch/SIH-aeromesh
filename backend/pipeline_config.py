@@ -97,6 +97,12 @@ TRACK_STITCH_MAX_GAP_S: float = _env_float("TRACK_STITCH_MAX_GAP_S", float(_OVER
 TRACK_STITCH_MAX_DIST_PX: float = _env_float("TRACK_STITCH_MAX_DIST_PX", float(_OVERRIDES.get("stitch_max_dist_px", 250.0)))
 TRACK_MIN_APPEARANCE_SIM: float = _env_float("TRACK_MIN_APPEARANCE_SIM", float(_OVERRIDES.get("min_appearance_sim", 0.35)))
 
+# --- Phase 4: Adaptive Frame Selection ---
+FRAME_MIN_MOTION_PX: float = _env_float("FRAME_MIN_MOTION_PX", float(_OVERRIDES.get("frame_min_motion_px", 2.0)))
+FRAME_TARGET_MOTION_MIN: float = _env_float("FRAME_TARGET_MOTION_MIN", float(_OVERRIDES.get("frame_target_motion_min", 6.0)))
+FRAME_TARGET_MOTION_MAX: float = _env_float("FRAME_TARGET_MOTION_MAX", float(_OVERRIDES.get("frame_target_motion_max", 45.0)))
+FRAME_MAX_GAP_SECONDS: float = _env_float("FRAME_MAX_GAP_SECONDS", float(_OVERRIDES.get("frame_max_gap_seconds", 1.5)))
+
 # --- Phase 3: Per-Class Plausible 3D Bounding Box Limits [min_w, max_w, min_h, max_h, min_l, max_l] (meters) ---
 CLASS_3D_SIZE_LIMITS: dict[str, dict[str, tuple[float, float]]] = {
     "car": {"w": (1.4, 2.4), "h": (1.1, 2.2), "l": (3.0, 5.6)},

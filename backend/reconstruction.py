@@ -315,10 +315,16 @@ def extract_frames_with_quality(
     effective_min_sharpness = max(float(min_sharpness), relative_min_sharpness) if min_sharpness is not None else relative_min_sharpness
 
     # Adaptive motion band parameters (normalized to 1080p)
-    MIN_MOTION_PX = 2.0      # Drop hover/static frames with near-zero displacement
-    TARGET_MOTION_MIN = 6.0   # Target displacement band lower bound (~85% overlap)
-    TARGET_MOTION_MAX = 45.0  # Target displacement band upper bound (~70% overlap)
-    MAX_FRAME_GAP = max(5, round(fps * 1.5))  # Force selection if gap exceeds 1.5 seconds
+    from .pipeline_config import (
+        FRAME_MAX_GAP_SECONDS,
+        FRAME_MIN_MOTION_PX,
+        FRAME_TARGET_MOTION_MAX,
+        FRAME_TARGET_MOTION_MIN,
+    )
+    MIN_MOTION_PX = FRAME_MIN_MOTION_PX
+    TARGET_MOTION_MIN = FRAME_TARGET_MOTION_MIN
+    TARGET_MOTION_MAX = FRAME_TARGET_MOTION_MAX
+    MAX_FRAME_GAP = max(5, round(fps * FRAME_MAX_GAP_SECONDS))
 
     extracted_candidates = 0
     selected_frames = []
@@ -354,7 +360,12 @@ def extract_frames_with_quality(
         timestamp = round(frame_index / fps, 3)
 
         h, w = frame.shape[:2]
-        thumb = cv2.resize(frame, (320, 180)) if max(h, w) > 320 else frame
+        if max(h, w) > 320:
+            tw = 320 if w >= h else max(32, int(round(320 * w / max(1, h))))
+            th = 320 if h > w else max(32, int(round(320 * h / max(1, w))))
+            thumb = cv2.resize(frame, (tw, th))
+        else:
+            thumb = frame
         thumb_gray = cv2.cvtColor(thumb, cv2.COLOR_BGR2GRAY)
         lap_var = float(cv2.Laplacian(thumb_gray, cv2.CV_64F).var())
         frame_scores.append((frame_index, lap_var))
@@ -368,7 +379,10 @@ def extract_frames_with_quality(
             continue
 
         # 2. Adaptive motion / optical flow evaluation against previous accepted keyframe
-        curr_gray_small = cv2.resize(thumb_gray, (160, 90))
+        gh, gw = thumb_gray.shape[:2]
+        fw = 160 if gw >= gh else max(32, int(round(160 * gw / max(1, gh))))
+        fh = 160 if gh > gw else max(32, int(round(160 * gh / max(1, gw))))
+        curr_gray_small = cv2.resize(thumb_gray, (fw, fh))
         should_accept = False
 
         if prev_accepted_frame is None:
