@@ -1595,13 +1595,13 @@ def camera_poisson_trimmed(
         # 5. Post-process Poisson mesh (distance/density trim, component filter, Taubin smooth, small holes, decimation)
         from backend.mesh_utils import postprocess_poisson_mesh
 
-        face_budget = max(1000, int(os.getenv("RECONSTRUCTION_MAX_MESH_FACES", "80000")))
+        face_budget = max(1000, int(os.getenv("RECONSTRUCTION_MAX_MESH_FACES", "130000")))
         mesh_clean = postprocess_poisson_mesh(
             mesh_raw,
             d,
             pcd,
             max_faces=face_budget,
-            density_percentile=14.0,
+            density_percentile=6.0,
             min_component_ratio=0.015,
             max_hole_edges=25,
         )

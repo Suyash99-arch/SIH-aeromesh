@@ -422,13 +422,13 @@ def densify_depth_aligned_to_sfm(
         pcd = clean_point_cloud(pcd, cam_centers=cam_centers, stat_nb_neighbors=20, stat_std_ratio=1.6)
         mesh, densities = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(pcd, depth=9, n_threads=4)
 
-        web_max_faces = max(1000, int(os.getenv("RECONSTRUCTION_MAX_MESH_FACES", "80000")))
+        web_max_faces = max(1000, int(os.getenv("RECONSTRUCTION_MAX_MESH_FACES", "130000")))
         mesh = postprocess_poisson_mesh(
             mesh,
             densities,
             pcd,
             max_faces=web_max_faces,
-            density_percentile=14.0,
+            density_percentile=6.0,
             min_component_ratio=0.015,
             max_hole_edges=25,
         )
@@ -441,7 +441,7 @@ def densify_depth_aligned_to_sfm(
                 mesh_ply_path,
                 glb_path=glb_path,
                 web_max_faces=web_max_faces,
-                max_glb_bytes=7_800_000,
+                max_glb_bytes=5_800_000,
             )
             logger.info(
                 "[densify_depth] Saved dense PLY & GLB (%d faces, %.2f MB)",
