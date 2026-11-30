@@ -6709,12 +6709,19 @@ async def get_mission_objects_3d(mission_id: str):
     }
 
 
+def _safe_load_mission_data(mission_id: str) -> Optional[Dict[str, Any]]:
+    try:
+        return MissionData(mission_id).data
+    except Exception:
+        return None
+
+
 @app.get("/api/v1/missions/{mission_id}/objects/{object_id}")
 @app.get("/api/missions/{mission_id}/objects/{object_id}")
 async def get_mission_object_detail_endpoint(mission_id: str, object_id: str):
     """Return comprehensive object details, 3D coordinates, and per-frame observations (Section B1)."""
     from backend.object_detail import get_object_detail
-    detail = get_object_detail(mission_id, object_id)
+    detail = get_object_detail(mission_id, object_id, mission_data=_safe_load_mission_data(mission_id))
     if not detail:
         raise HTTPException(status_code=404, detail=f"Object {object_id} not found in mission {mission_id}")
     return detail
@@ -6734,7 +6741,8 @@ async def get_mission_object_thumbnail(mission_id: str, object_id: str, filename
         except Exception:
             pass
 
-    detail = get_object_detail(mission_id, object_id)
+    mission_data = _safe_load_mission_data(mission_id)
+    detail = get_object_detail(mission_id, object_id, mission_data=mission_data)
     bbox = None
     if detail and detail.get("observations"):
         for o in detail["observations"]:
@@ -6742,7 +6750,7 @@ async def get_mission_object_thumbnail(mission_id: str, object_id: str, filename
                 bbox = o.get("bbox")
                 break
 
-    thumb_path = generate_thumbnail(mission_id, object_id, frame_idx, bbox)
+    thumb_path = generate_thumbnail(mission_id, object_id, frame_idx, bbox, mission_data=mission_data)
     if not thumb_path or not thumb_path.exists():
         raise HTTPException(status_code=404, detail=f"Thumbnail not available for frame {frame_idx}")
     return FileResponse(str(thumb_path), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})

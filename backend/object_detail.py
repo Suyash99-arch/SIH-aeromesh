@@ -70,7 +70,40 @@ def get_mission_raw_data(mission_id: str) -> Tuple[Dict[str, Any], Path]:
                 break
             except Exception:
                 pass
+
+    if not data:
+        try:
+            from backend.database import check_database, get_configured_engine, session_scope
+            from backend.repository import MissionRepository
+
+            engine = get_configured_engine()
+            if engine is not None and check_database(engine):
+                with session_scope(engine) as session:
+                    rec = MissionRepository(session).get(mission_id)
+                    if isinstance(rec, dict) and rec:
+                        data = rec
+        except Exception:
+            pass
+
     return data, m_dir
+
+
+def _id_variants(val: Any) -> set[str]:
+    """Return normalized ID variants (raw, stripped OBJ_, numeric, T-padded)."""
+    s = str(val or "").strip()
+    if not s:
+        return set()
+    variants = {s}
+    core = s[4:] if s.startswith("OBJ_") else s
+    variants.add(core)
+    variants.add(f"OBJ_{core}")
+    if core.isdigit():
+        num = int(core)
+        variants.update({str(num), f"OBJ_{num}", f"T{num:04d}", f"OBJ_T{num:04d}"})
+    elif core.startswith("T") and core[1:].isdigit():
+        num = int(core[1:])
+        variants.update({str(num), f"OBJ_{num}", f"T{num:04d}", f"OBJ_T{num:04d}"})
+    return variants
 
 
 def get_object_detail(
@@ -123,10 +156,10 @@ def get_object_detail(
 
     matched_fused = None
     target_clean = str(object_id).strip()
+    target_variants = _id_variants(target_clean)
     for obj in fused_objs:
-        oid = str(obj.get("object_id") or "").strip()
-        tid = str(obj.get("track_id") or "").strip()
-        if target_clean in (oid, tid) or target_clean == f"OBJ_{tid}" or f"OBJ_{target_clean}" == oid:
+        obj_variants = _id_variants(obj.get("object_id")) | _id_variants(obj.get("track_id"))
+        if target_variants & obj_variants:
             matched_fused = obj
             break
 
@@ -149,13 +182,15 @@ def get_object_detail(
                 pass
 
     resolved_track_id = (matched_fused.get("track_id") or target_clean) if matched_fused else target_clean
+    resolved_track_id = str(resolved_track_id)
     if resolved_track_id.startswith("OBJ_"):
         resolved_track_id = resolved_track_id[4:]
 
+    match_variants = target_variants | _id_variants(resolved_track_id)
     matched_obs = []
     for obs in raw_obs:
         tid = str(obs.get("trackId") or obs.get("track_id") or "").strip()
-        if tid in (resolved_track_id, target_clean, f"OBJ_{resolved_track_id}"):
+        if _id_variants(tid) & match_variants:
             matched_obs.append(obs)
 
     # If neither fused nor raw observations exist, this is an unknown object
