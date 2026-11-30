@@ -161,15 +161,19 @@ export default function App() {
 
   // If no mission is selected, load user's first available mission from the API
   useEffect(() => {
+    let active = true;
     if (authInitialized && currentUser && !missionId && !suppressAutoMission) {
       listMissions()
         .then((missions) => {
-          if (Array.isArray(missions) && missions.length > 0) {
+          if (active && Array.isArray(missions) && missions.length > 0) {
             setMissionId(missions[0].id);
           }
         })
         .catch(() => {});
     }
+    return () => {
+      active = false;
+    };
   }, [authInitialized, missionId, currentUser, suppressAutoMission]);
 
   // Auto-restore session from backend on mount or refresh
@@ -199,13 +203,15 @@ export default function App() {
     setSuppressAutoMission(true);
     setMissionId("");
     setMission(null);
-    setActivePage("overview");
-    setShowHomepage(false);
-    setToast({ type: "error", message: "This mission needs you to sign in" });
+    if (!showHomepage) {
+      setActivePage("overview");
+      setShowHomepage(false);
+      setToast({ type: "error", message: "This mission needs you to sign in" });
+    }
     const url = new URL(window.location.href);
     url.searchParams.delete("mission");
     window.history.replaceState({}, "", url.toString());
-  }, [authInitialized, currentUser, missionId]);
+  }, [authInitialized, currentUser, missionId, showHomepage]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;

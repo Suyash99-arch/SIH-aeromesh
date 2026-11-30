@@ -178,17 +178,61 @@ export default function ProcessingProgressPage({ mission, navigate }) {
     );
   }
 
+  const renderVideoInfoSection = () => (
+    <section className="section">
+      <h3>{t("missionCommand.inputVideo")}</h3>
+      {mission.video ? (
+        <div className="info-grid">
+          <div className="info-item">
+            <label>{t("newMission.targetFileLabel")}</label>
+            <span className="value">{mission.video.filename}</span>
+          </div>
+          <div className="info-item">
+            <label>{t("dashboard.duration")}</label>
+            <span className="value">{mission.video.duration_seconds}s</span>
+          </div>
+          <div className="info-item">
+            <label>{t("dashboard.frames")}</label>
+            <span className="value">{mission.video.total_frames || mission.frames}</span>
+          </div>
+          <div className="info-item">
+            <label>FPS</label>
+            <span className="value">{mission.video.fps || 24}</span>
+          </div>
+          <div className="info-item">
+            <label>Resolution</label>
+            <span className="value">
+              {typeof mission.video.resolution === "object" && mission.video.resolution
+                ? `${mission.video.resolution.width} × ${mission.video.resolution.height}`
+                : mission.video.resolution || "1920 × 1080"}
+            </span>
+          </div>
+          <div className="info-item">
+            <label>{t("newMission.fileSizeLabel")}</label>
+            <span className="value">{mission.video.size_mb || "24.5"} MB</span>
+          </div>
+        </div>
+      ) : (
+        <p className="empty">{t("newMission.awaitingFootage")}</p>
+      )}
+    </section>
+  );
+
   if (healthConfigChecked && lightweightMode) {
     return (
       <div className="processing-page">
         <div className="page-header">
           <div>
             <span className="eyebrow">{t("nav.processing")}</span>
-            <h1>{t("processing.title")}</h1>
+            <h1>{mission.name || mission.id || t("processing.title")}</h1>
+            <p>{t("processing.subtitle")}</p>
           </div>
         </div>
         <div className="runtime-capability-notice" role="status">
           {t("processing.lightweightUploadComplete")}
+        </div>
+        <div className="processing-grid" style={{ marginTop: "1rem" }}>
+          {renderVideoInfoSection()}
         </div>
       </div>
     );
@@ -484,43 +528,7 @@ export default function ProcessingProgressPage({ mission, navigate }) {
 
       <div className="processing-grid">
         {/* Video Info */}
-        <section className="section">
-          <h3>{t("missionCommand.inputVideo")}</h3>
-          {mission.video ? (
-            <div className="info-grid">
-              <div className="info-item">
-                <label>{t("newMission.targetFileLabel")}</label>
-                <span className="value">{mission.video.filename}</span>
-              </div>
-              <div className="info-item">
-                <label>{t("dashboard.duration")}</label>
-                <span className="value">{mission.video.duration_seconds}s</span>
-              </div>
-              <div className="info-item">
-                <label>{t("dashboard.frames")}</label>
-                <span className="value">{mission.video.total_frames || mission.frames}</span>
-              </div>
-              <div className="info-item">
-                <label>FPS</label>
-                <span className="value">{mission.video.fps || 24}</span>
-              </div>
-              <div className="info-item">
-                <label>Resolution</label>
-                <span className="value">
-                  {typeof mission.video.resolution === "object" && mission.video.resolution
-                    ? `${mission.video.resolution.width} × ${mission.video.resolution.height}`
-                    : mission.video.resolution || "1920 × 1080"}
-                </span>
-              </div>
-              <div className="info-item">
-                <label>{t("newMission.fileSizeLabel")}</label>
-                <span className="value">{mission.video.size_mb || "24.5"} MB</span>
-              </div>
-            </div>
-          ) : (
-            <p className="empty">{t("newMission.awaitingFootage")}</p>
-          )}
-        </section>
+        {renderVideoInfoSection()}
 
         {/* Processing Performance */}
         <section className="section">

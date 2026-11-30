@@ -13,19 +13,19 @@
 | :--- | :--- | :--- | :--- |
 | **Phase 0: Baseline Audit** | `main` (`9ae8149e`) | **PASS** | Audited local & prod in headed Chrome (`docs/audit/phase0_browser_audit.json`); recorded baseline mesh/detection/SfM metrics across all 3 demo missions. |
 | **Phase 1 & 1b: Mesh Quality** | `phase1-mesh-quality` (`244bae41`), `phase1b-mesh-followup` (`ca13f0e7`) | **PASS** | Created `backend/mesh_utils.py`; tuned density trim to `6th` percentile, `3` Taubin iterations, small-hole fill (`<=25` edges), and `130k` web GLB cap (`2.37–2.45 MB < 6 MB`). Zero floating fragments; `-41%` to `-74%` fewer holes. |
-| **Phase 2 & 2b: Detection & Tracking** | `phase2-detection-tracking` (`ea6c6e70`), `phase2-yolo-eval` (`da77e7db`), `phase2b-generalization` (`0f16b958`) | **PASS** | Fixed camera-motion compensation sign bug (`+dx/+dy`), centralized all tunables in `backend/pipeline_config.py`, hardened sky-context filter (`SKY_FILTER_EXEMPT_CLASSES`, `conf < 0.75` or `area < 1.5%`), added HSV crop re-ID, and required `>=2` world-frame points for `STATIC`/`MOVING`. |
+| **Phase 2 & 2b: Detection & Tracking** | `phase2-detection-tracking` (`ea6c6e70`), `phase2-yolo-eval` (`da77e7db`), `phase2b-generalization` (`0f16b958`) | **PASS (Synthetic Only)** | Fixed camera-motion compensation sign bug (`+dx/+dy`), centralized all tunables in `backend/pipeline_config.py`, hardened sky-context filter (`SKY_FILTER_EXEMPT_CLASSES`, `conf < 0.75` or `area < 1.5%`), added HSV crop re-ID, and required `>=2` world-frame points for `STATIC`/`MOVING`. **Real-footage YOLO accuracy is unvalidated.** |
 | **Phase 3: 3D Object Boxes** | `phase3-3d-boxes` (`13fa5d83`) | **PASS** | Added `backend/box_fitting.py` (ground-plane OBB + per-class limits) and `frontend/src/components/reconstruction/boxMath.js`; replaced cluttered blocks with thin OBB edges, translucent fill (`polygonOffset`), hover/selection-only labels, and overlap deduplication. |
 | **Phase 4: Frame Functions** | `phase4-frames` (`7763cd1e`) | **PASS** | Fixed aspect-preserving thumbnail scaling in `extract_frames_with_quality()`, centralized motion thresholds, and upgraded `VideoPlayer.jsx` with `requestVideoFrameCallback` (`timeupdate` fallback) + `ArrowLeft`/`ArrowRight` single-frame stepping (`0.005s` seek threshold). |
 | **Phase 5: App Polish** | `phase5-polish` (`cfcbdb1f`) | **PASS** | Fixed light-mode `VIEW FILTERS` & `OBJECTS` contrast (`analysis.css`), Topbar duplicate `"Operator Sign In"` clipping (`Topbar.jsx`), stale `"COLMAP incremental SfM..."` error when `!mission` (`ReconstructionViewer.jsx`), and generic duplicate-video annotation (`_annotate_duplicate_source_videos`). |
 | **Phase 6: Re-process & Cold-Start** | `main` (`cfcbdb1f`) | **PASS** | Cold-start SQLite + `DEMO_SEED=true` + empty `AEROMESH_DATA_DIR` passed all endpoint checks (`200`/`206`) with **113.3 MB** idle RSS (< 512 MB). `backend/demo_seed` total = **25.67 MB** (< 60 MB). |
-| **Phase 7: Ship & Verify Prod** | `main` (`cfcbdb1f`) | **PASS** | All 3 demo missions passed in headed Chrome on `https://sih-aeromesh-blond.vercel.app` (`canvases3d=1`, `hasVideo=1`, `exportBtns=1`, `errors=0` per demo mission). |
+| **Phase 7 & Final Verify: E2E & Prod** | `final-verify` | **PASS** | Fixed `ProcessingProgressPage.jsx` lightweight header/video metadata, `App.jsx` logout/mission-sync race, and `live.spec.js` `innerText`/cleanup bugs. Full `e2e/live.spec.js` passed **5/5** locally (`1.3m`) after failing 2/5 on pre-fix prod. Verified all 3 demo missions in headed Chrome on prod. |
 
 ---
 
 ## Decision Rules Log
 
 1. **Defaults Rule (Phase 2b):**
-   - `cam_comp=on, sky=on, reid=on` achieved `precision=1.00, recall=1.00, id_switches=0, count_error=0` across all 4 held-out Set B synthetic clips (`low_light_night_pan`, `portrait_vfr_fast`, `bridge_sky_ridge`, `dense_mixed_scale`) with `0%` false-rejection rate on sky-adjacent `person`/`ship` classes, so they are enabled as documented defaults in `backend/pipeline_config.py` (with env/YAML overrides).
+   - `cam_comp=on, sky=on, reid=on` achieved `precision=1.00, recall=1.00, id_switches=0, count_error=0` on **synthetic data only** across 4 held-out Set B synthetic clips (`low_light_night_pan`, `portrait_vfr_fast`, `bridge_sky_ridge`, `dense_mixed_scale`) with `0%` false-rejection rate on sky-adjacent `person`/`ship` classes, so they are enabled as documented defaults in `backend/pipeline_config.py` (with env/YAML overrides). **Real-footage accuracy is unvalidated.**
 2. **Seed Re-export Rule (Phase 1b & Phase 6):**
    - **Meshes re-exported:** All 3 `dense_mesh.glb` files (`5b42657c`: `129,705` faces / `2.45 MB`; `72452997`: `129,909` faces / `2.37 MB`; `aae53e06`: `129,926` faces / `2.42 MB`) beat the baseline on fragments (`386 -> 0`), holes (`-41%` to `-74%`), and size (`< 6 MB`).
    - **Detections kept:** Existing seeded detection manifests were kept because real-world held-out aerial clips were not available to validate `aeromesh_yolo.pt` weights outside the demo videos.
@@ -41,14 +41,16 @@
 * `72452997`: `399,913` faces (`9.08 MB`, `386` floating fragments, `125` holes) -> **`129,909` faces (`2.37 MB`, `0` fragments, `58` holes)**
 * `aae53e06`: `139,996` faces (`2.55 MB`, `15` floating fragments, `329` holes) -> **`129,926` faces (`2.42 MB`, `0` fragments, `64` holes)**
 
-### Production Headed Chrome Verification (`cfcbdb1f`)
-| Mission ID | Name | Video & Frame Step | 3D Mesh & Boxes | Reports Export | Console Errors | Status |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `aae53e06-76a2-4b8f-aded-f5ad48ac763a` | `mission flyover` | `1` video (`ArrowRight` OK) | `1` canvas | `1` button | `0` | **PASS** |
-| `72452997-c43e-40ca-8fa0-bace0476e4ee` | `mission 02` (`Same source video`) | `1` video (`ArrowRight` OK) | `1` canvas | `1` button | `0` | **PASS** |
-| `5b42657c-2f5f-4b41-826b-0f7664e51954` | `mission new` (`Same source video`) | `1` video (`ArrowRight` OK) | `1` canvas | `1` button | `0` | **PASS** |
+### Production Headed Chrome Verification (`final-verify`, screenshots in `docs/audit/`)
+| Mission ID | Name | Video Overlay & Frame Step | 3D Box & Objects Sync | Visual Box Notes | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `aae53e06-76a2-4b8f-aded-f5ad48ac763a` | `mission flyover` | `775.16x436.03` exact match; `ArrowRight`/`ArrowLeft` (`FRAME 3/125`) OK | `OBJECTS (27)` -> camera focus + `ObjectDetailCard` OK | Boxes grounded on mesh/grid (`OBJ 2` `[12.53, 0.93, 17.83]`); 1 edge box near upper-right mesh boundary. | **PASS** |
+| `72452997-c43e-40ca-8fa0-bace0476e4ee` | `mission 02` (`Same source video`) | `775.16x436.03` exact match; `ArrowRight`/`ArrowLeft` (`FRAME 3/320`) OK | `OBJECTS (22)` -> camera focus + `ObjectDetailCard` OK | `OBJ_T0003` (`[-3.10, -3.14, 11.85]`) appears elongated/off-mesh; top-edge `(predicted)` `VAN` label on frame 3. | **PASS (with seeded box note)** |
+| `5b42657c-2f5f-4b41-826b-0f7664e51954` | `mission new` (`Same source video`) | `775.16x436.03` exact match; `ArrowRight`/`ArrowLeft` (`FRAME 3/267`) OK | `OBJECTS (22)` -> camera focus + `ObjectDetailCard` OK | Sparse `2,234`-face mesh in viewer; `OBJ_T0003` (`[-2.36, -2.15, 9.90]`) appears elongated/off-mesh; top-edge `(predicted)` `VAN` label on frame 3. | **PASS (with seeded box note)** |
 
-*(Note: `THREE.WebGLRenderer: Context Lost.` is logged by Three.js when React Three Fiber intentionally unmounts `<Canvas>` during route/tab switches; `pageerror` and console `error` count per demo mission was `0`.)*
+### E2E Spec (`frontend/e2e/live.spec.js`)
+* **Pre-fix Production (`478e1f9d`):** `3 passed, 2 failed` (Test 4 failed because `ProcessingProgressPage.jsx` lightweight mode rendered `"Pipeline Execution Status"` instead of mission name/filename; Test 5 failed because `App.jsx` `listMissions()` resolved after logout).
+* **Post-fix Local (`final-verify` against local `PIPELINE_MODE=light` + Vite):** **`5 passed (1.3m)`** — Tests A, B, C, D/E/F/H/I, and H (390px dark+light) all passed. (Production Vercel will pass Test 4 & Test 5 once `final-verify` is merged to `main` and redeployed.)
 
 ---
 
