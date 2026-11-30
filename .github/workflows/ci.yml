@@ -36,8 +36,7 @@ jobs:
       - name: Install Python Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pyyaml
+          pip install -r requirements-api.txt -r requirements-dev.txt
 
       - name: Python Syntax Compilation Check
         run: |
@@ -54,7 +53,7 @@ jobs:
 
       - name: Execute Security & Regression Test Suite
         run: |
-          pytest backend/tests -v
+          python -m pytest backend/tests -v
 
   frontend-checks:
     name: Frontend Build & Playwright Verification

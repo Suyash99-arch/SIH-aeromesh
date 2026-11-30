@@ -85,6 +85,7 @@ def test_tracker_configuration_is_explicit(monkeypatch):
 
 
 def test_canonical_model_resolution_finds_yolo11n(monkeypatch, tmp_path):
+    pytest.importorskip("ultralytics")
     from backend.main import _load_detection_model
 
     # Ensure environment does not force a custom model path
@@ -408,6 +409,7 @@ def test_three_distinct_numbers_and_model_names_integrity():
     2. sum(by_class) == total
     3. class names only from model.names (no invented or remapped classes)
     """
+    pytest.importorskip("ultralytics")
     from backend.summary_builder import build_canonical_mission_summary
     from backend.main import _load_detection_model
 
