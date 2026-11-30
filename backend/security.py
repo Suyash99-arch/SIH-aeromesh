@@ -61,7 +61,7 @@ AEROMESH_ANALYST_PASSWORD = os.getenv("AEROMESH_DEMO_ANALYST_PASSWORD", "Analyst
 AEROMESH_OPERATOR_PASSWORD = os.getenv("AEROMESH_DEMO_OPERATOR_PASSWORD", "Operator123!")
 
 # Allowed Video Extensions and MIME types
-ALLOWED_VIDEO_EXTENSIONS: Set[str] = {".mp4", ".mov", ".avi", ".mkv"}
+ALLOWED_VIDEO_EXTENSIONS: Set[str] = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
 ALLOWED_VIDEO_MIMES: Set[str] = {
     "video/mp4",
     "video/quicktime",
