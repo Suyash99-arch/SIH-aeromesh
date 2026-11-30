@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import tempfile
 from pathlib import Path
 import cv2
@@ -8,6 +9,22 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.main import app
+from backend.video_ingest import get_ffmpeg_bin
+
+
+def has_ffmpeg() -> bool:
+    """Return True if ffmpeg is available on PATH or via get_ffmpeg_bin()."""
+    if shutil.which("ffmpeg"):
+        return True
+    resolved = get_ffmpeg_bin()
+    return resolved != "ffmpeg" and Path(resolved).is_file()
+
+
+# Skip locally if ffmpeg isn't installed, but never skip on CI so missing binaries fail loudly.
+REQUIRES_FFMPEG = pytest.mark.skipif(
+    not has_ffmpeg() and not os.getenv("CI"),
+    reason="ffmpeg not installed locally",
+)
 
 @pytest.fixture(scope="session")
 def synthetic_video_path(tmp_path_factory):

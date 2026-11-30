@@ -1,29 +1,45 @@
-import shutil
+import functools
 import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
 from backend import main
+from backend.tests.conftest import REQUIRES_FFMPEG
+from backend.video_ingest import get_ffmpeg_bin
 
-FFMPEG = shutil.which("ffmpeg")
+
+@functools.lru_cache(maxsize=1)
+def _available_encoders(ffmpeg_bin: str) -> str:
+    res = subprocess.run([ffmpeg_bin, "-hide_banner", "-encoders"], capture_output=True, text=True, check=False)
+    return res.stdout or ""
 
 
-@pytest.mark.skipif(FFMPEG is None, reason="ffmpeg not installed")
+def _pick_vcodec(ffmpeg_bin: str, candidates: tuple[str, ...]) -> str:
+    encoders = _available_encoders(ffmpeg_bin)
+    for codec in candidates:
+        if f" {codec} " in encoders:
+            return codec
+    return candidates[0]
+
+
+@REQUIRES_FFMPEG
 @pytest.mark.parametrize(
-    "label,size,fps,ext,audio,vcodec",
+    "label,size,fps,ext,audio,vcodec_candidates",
     [
-        ("1080p_30_audio_mp4", "1920x1080", "30", ".mp4", True, "libx264"),
-        ("portrait_30_noaudio_mp4", "1080x1920", "30", ".mp4", False, "libx264"),
-        ("4_3_640x480_mp4", "640x480", "30", ".mp4", False, "libx264"),
-        ("odd_1279x719_mov", "1279x719", "30", ".mov", False, "mjpeg"),
-        ("60fps_720p_mp4", "1280x720", "60", ".mp4", False, "libx264"),
-        ("webm_vp8", "640x480", "30", ".webm", False, "libvpx"),
+        ("1080p_30_audio_mp4", "1920x1080", "30", ".mp4", True, ("libx264", "mpeg4")),
+        ("portrait_30_noaudio_mp4", "1080x1920", "30", ".mp4", False, ("libx264", "mpeg4")),
+        ("4_3_640x480_mp4", "640x480", "30", ".mp4", False, ("libx264", "mpeg4")),
+        ("odd_1279x719_mov", "1279x719", "30", ".mov", False, ("mjpeg", "mpeg4")),
+        ("60fps_720p_mp4", "1280x720", "60", ".mp4", False, ("libx264", "mpeg4")),
+        ("webm_vp8", "640x480", "30", ".webm", False, ("libvpx", "libvpx-vp9")),
     ],
 )
-def test_video_variety_upload_range_and_endpoints(tmp_path, monkeypatch, label, size, fps, ext, audio, vcodec):
+def test_video_variety_upload_range_and_endpoints(tmp_path, monkeypatch, label, size, fps, ext, audio, vcodec_candidates):
+    ffmpeg_bin = get_ffmpeg_bin()
+    vcodec = _pick_vcodec(ffmpeg_bin, vcodec_candidates)
     video_file = tmp_path / f"{label}{ext}"
     cmd = [
-        FFMPEG, "-y",
+        ffmpeg_bin, "-y",
         "-f", "lavfi", "-i", f"testsrc=duration=1.2:size={size}:rate={fps}",
     ]
     if audio:

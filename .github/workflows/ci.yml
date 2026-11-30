@@ -31,7 +31,11 @@ jobs:
       - name: Install System Libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libgomp1
+          sudo apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0 libgomp1
+
+      - name: Verify FFmpeg & FFprobe
+        run: |
+          ffmpeg -version && ffprobe -version
 
       - name: Install Python Dependencies
         run: |

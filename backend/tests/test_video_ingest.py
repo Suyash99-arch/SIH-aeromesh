@@ -5,6 +5,7 @@ import pytest
 from pathlib import Path
 import cv2
 
+from backend.tests.conftest import REQUIRES_FFMPEG
 from backend.video_ingest import (
     create_browser_proxy,
     probe_video,
@@ -13,6 +14,8 @@ from backend.video_ingest import (
     transcode_to_normalized_h264,
     get_ffmpeg_bin
 )
+
+pytestmark = REQUIRES_FFMPEG
 
 @pytest.fixture(scope="module")
 def sample_videos(tmp_path_factory):
