@@ -414,8 +414,8 @@ def classify_object_motion_state(
 
     pts = []
     if isinstance(trajectory_pts, np.ndarray):
-        if trajectory_pts.size == 0 or len(trajectory_pts) < 3:
-            return "STATIC" if evidence_count >= 1 else "UNKNOWN"
+        if trajectory_pts.size == 0 or len(trajectory_pts) < 2:
+            return "UNKNOWN"
         pts = trajectory_pts.reshape(-1, 3).tolist()
     else:
         for p in trajectory_pts:
@@ -424,8 +424,8 @@ def classify_object_motion_state(
             elif isinstance(p, (list, tuple, np.ndarray)) and len(p) >= 3:
                 pts.append([float(p[0]), float(p[1]), float(p[2])])
 
-    if len(pts) < 3:
-        return "STATIC" if evidence_count >= 1 else "UNKNOWN"
+    if len(pts) < 2:
+        return "UNKNOWN"
 
     traj_pts = np.array(pts, dtype=np.float64)
     d_net = float(np.linalg.norm(traj_pts[-1] - traj_pts[0]))

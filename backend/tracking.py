@@ -45,7 +45,7 @@ class TrackRecord:
 class ByteTrackAdapter:
     """Deterministic adapter boundary for Ultralytics ByteTrack/BoT-SORT output."""
 
-    def __init__(self, max_missed_frames: int = 3, iou_threshold: float = 0.3):
+    def __init__(self, max_missed_frames: int = 6, iou_threshold: float = 0.25):
         self.max_missed_frames = max_missed_frames
         self.iou_threshold = iou_threshold
         self.active: list[TrackRecord] = []
@@ -143,10 +143,10 @@ class ByteTrackAdapter:
                 prev_bbox = track.observations[-1]["bbox"]
                 if camera_motion is not None and camera_motion.success:
                     prev_bbox = [
-                        prev_bbox[0] - camera_motion.dx,
-                        prev_bbox[1] - camera_motion.dy,
-                        prev_bbox[2] - camera_motion.dx,
-                        prev_bbox[3] - camera_motion.dy,
+                        prev_bbox[0] + camera_motion.dx,
+                        prev_bbox[1] + camera_motion.dy,
+                        prev_bbox[2] + camera_motion.dx,
+                        prev_bbox[3] + camera_motion.dy,
                     ]
                 det_bbox = detection.bbox
                 ix1 = max(prev_bbox[0], det_bbox[0])
@@ -677,34 +677,32 @@ class UltralyticsTracker:
 
         # Track persistence filtering: eliminate transient single-frame noise
         from collections import Counter
-        track_hit_counts = Counter(r.track_id for r in records if r.track_id)
-        valid_track_ids = {tid for tid, count in track_hit_counts.items() if count >= target_min_hits}
-        dropped_short_tracks = len(track_hit_counts) - len(valid_track_ids)
-
-        if valid_track_ids:
-            records = [r for r in records if (r.track_id in valid_track_ids or r.confidence >= max(confidence, 0.35))]
-
-        raw_tracks = len(valid_track_ids)
         self.last_motion_failures = motion_failures
-        self.last_raw_tracks = raw_tracks
         self.last_tile_duplicates_suppressed = total_tile_duplicates
         self.last_dropped_box_size = dropped_box_size_count
         self.last_dropped_aspect_ratio = dropped_aspect_ratio_count
-        self.last_dropped_short_tracks = dropped_short_tracks
 
         if enable_stitching and records:
-            stitched_records, num_stitched = stitch_tracklets(
+            records, num_stitched = stitch_tracklets(
                 records,
                 camera_motions_by_frame=camera_motions if enable_motion_compensation else None,
                 max_gap_seconds=stitching_max_gap,
                 max_spatial_distance=stitching_max_distance,
             )
             self.last_stitched_count = num_stitched
-            self.last_final_tracks = len({r.track_id for r in stitched_records if r.track_id})
-            return apply_track_majority_vote(stitched_records)
+        else:
+            self.last_stitched_count = 0
 
-        self.last_stitched_count = 0
-        self.last_final_tracks = raw_tracks
+        track_hit_counts = Counter(r.track_id for r in records if r.track_id)
+        valid_track_ids = {tid for tid, count in track_hit_counts.items() if count >= target_min_hits}
+        self.last_dropped_short_tracks = len(track_hit_counts) - len(valid_track_ids)
+        if valid_track_ids:
+            records = [r for r in records if r.track_id in valid_track_ids]
+        elif len(track_hit_counts) > 0 and target_min_hits > 1:
+            records = []
+
+        self.last_raw_tracks = len(track_hit_counts)
+        self.last_final_tracks = len({r.track_id for r in records if r.track_id})
         return apply_track_majority_vote(records)
 
 
@@ -753,3 +751,92 @@ def _scalar(value):
     while isinstance(value, (list, tuple)):
         value = value[0]
     return value.item() if hasattr(value, "item") else value
+
+
+def retrack_observations(
+    observations: list[dict[str, Any]],
+    video_path: str | Path | None = None,
+    *,
+    img_width: int = 1280,
+    img_height: int = 720,
+    fps: float = 25.0,
+    min_track_hits: int = 2,
+    stitch_max_gap_s: float = 3.5,
+    stitch_max_dist_px: float = 250.0,
+) -> tuple[list[DetectionRecord], dict[str, Any]]:
+    """Re-filter and re-track saved detections with camera-motion compensation and tracklet stitching."""
+    from collections import Counter, defaultdict
+    from pathlib import Path
+    import cv2
+    from .detection import filter_aerial_detections
+
+    by_frame: dict[int, list[DetectionRecord]] = defaultdict(list)
+    for o in observations:
+        fi = int(o.get("frame", o.get("frame_index", 0)))
+        bbox = o.get("boundingBox") or o.get("bbox") or [0.0, 0.0, 0.0, 0.0]
+        ts = float(o.get("timestamp", fi / max(1.0, fps)) or (fi / max(1.0, fps)))
+        by_frame[fi].append(
+            DetectionRecord(
+                frame_id=str(fi),
+                class_name=str(o.get("class") or o.get("category") or "object"),
+                confidence=float(o.get("confidence", 0.0) or 0.0),
+                bbox=[float(v) for v in bbox[:4]],
+                timestamp=ts,
+            )
+        )
+
+    cap = cv2.VideoCapture(str(video_path)) if video_path and Path(video_path).is_file() else None
+    if cap is not None and cap.isOpened():
+        vw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or img_width
+        vh = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or img_height
+    else:
+        vw, vh = img_width, img_height
+
+    motion_est = CameraMotionEstimator(target_width=480) if cap is not None else None
+    tracker = ByteTrackAdapter(max_missed_frames=6, iou_threshold=0.25)
+    camera_motions: dict[int, CameraMotion] = {}
+    tracked_records: list[DetectionRecord] = []
+    filtered_in = 0
+    filtered_out = 0
+
+    for fi in sorted(by_frame.keys()):
+        raw_list = by_frame[fi]
+        filtered_in += len(raw_list)
+        kept = filter_aerial_detections(raw_list, vw, vh)
+        filtered_out += len(kept)
+        motion = None
+        if cap is not None and motion_est is not None:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, fi)
+            ok, frame = cap.read()
+            if ok:
+                motion = motion_est.estimate(frame, exclude_boxes=[r.bbox for r in kept])
+                camera_motions[fi] = motion
+        tracked_records.extend(tracker.update_frame(kept, camera_motion=motion))
+
+    if cap is not None:
+        cap.release()
+
+    stitched_count = 0
+    if tracked_records:
+        tracked_records, stitched_count = stitch_tracklets(
+            tracked_records,
+            camera_motions_by_frame=camera_motions or None,
+            max_gap_seconds=stitch_max_gap_s,
+            max_spatial_distance=stitch_max_dist_px,
+        )
+
+    hit_counts = Counter(r.track_id for r in tracked_records if r.track_id)
+    valid_ids = {tid for tid, c in hit_counts.items() if c >= min_track_hits}
+    final_records = [r for r in tracked_records if r.track_id in valid_ids]
+    final_records = apply_track_majority_vote(final_records)
+
+    stats = {
+        "raw_obs": filtered_in,
+        "after_sanity_filter": filtered_out,
+        "after_min_hits": len(final_records),
+        "raw_tracks": len(hit_counts),
+        "stitched_merges": stitched_count,
+        "dropped_short_tracks": len(hit_counts) - len(valid_ids),
+        "final_tracks": len({r.track_id for r in final_records if r.track_id}),
+    }
+    return final_records, stats
