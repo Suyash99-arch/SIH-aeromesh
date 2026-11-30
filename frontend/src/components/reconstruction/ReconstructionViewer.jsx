@@ -1546,8 +1546,10 @@ function RendererLifecycleManager({ onContextLost, onContextRestored }) {
   useEffect(() => {
     const domEl = gl.domElement;
     if (!domEl) return;
+    let isUnmounting = false;
 
     const handleContextLost = () => {
+      if (isUnmounting) return;
       console.warn(
         "[ReconstructionViewer] THREE.WebGLRenderer: WebGL Context Lost! Preventing default to allow recovery.",
       );
@@ -1555,6 +1557,7 @@ function RendererLifecycleManager({ onContextLost, onContextRestored }) {
     };
 
     const handleContextRestored = () => {
+      if (isUnmounting) return;
       console.info(
         "[ReconstructionViewer] THREE.WebGLRenderer: WebGL Context Restored! Re-initializing 3D scene.",
       );
@@ -1572,6 +1575,7 @@ function RendererLifecycleManager({ onContextLost, onContextRestored }) {
     });
 
     return () => {
+      isUnmounting = true;
       detachContextHandlers();
       try {
         disposeThreeResource(scene);
@@ -1714,10 +1718,8 @@ export default function ReconstructionViewer({
   }, []);
 
   const handleContextRestored = useCallback(() => {
-    console.info("[ReconstructionViewer] WebGL Context Restored - triggering clean scene reload.");
-    bufferCache.clear();
+    console.info("[ReconstructionViewer] WebGL Context Restored - recovering active WebGL context.");
     setContextUnavailable(false);
-    setViewerEpoch((e) => e + 1);
   }, []);
 
   const handleReloadViewer = useCallback(() => {

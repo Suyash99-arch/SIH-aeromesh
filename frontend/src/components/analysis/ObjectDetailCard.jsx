@@ -43,7 +43,7 @@ export default function ObjectDetailCard({
       .catch((err) => {
         if (active) {
           console.warn("[ObjectDetailCard] Failed to fetch object detail:", err);
-          setError(err.message || "Failed to load object details");
+          setError("Details unavailable");
           setLoading(false);
         }
       });
@@ -151,7 +151,7 @@ export default function ObjectDetailCard({
       </div>
 
       {loading && <div style={{ color: "#64748b", fontSize: "0.75rem", margin: "6px 0" }}>Loading observations…</div>}
-      {error && <div style={{ color: "#f87171", fontSize: "0.75rem", margin: "6px 0" }}>{error}</div>}
+      {error && <div style={{ color: "#94a3b8", fontSize: "0.75rem", margin: "6px 0" }}>Details unavailable</div>}
 
       {/* Observation Thumbnails Strip */}
       {obsList.length > 0 && (
