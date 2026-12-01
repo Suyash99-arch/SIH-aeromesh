@@ -162,3 +162,142 @@ def resolve_mission_status(
         return MissionStatus.COMPLETE, None, None, stage_breakdown
 
     return MissionStatus.NOT_RUN, None, "No pipeline stages have executed", stage_breakdown
+
+
+PIPELINE_STAGE_ORDER: list[tuple[str, str, str]] = [
+    ("video", "01 Video", "ingest"),
+    ("quality", "02 Quality", "quality"),
+    ("detection", "03 AI detection", "detection"),
+    ("trajectory", "04 Trajectory", "tracking"),
+    ("reconstruction", "05 3D model", "reconstruction"),
+    ("measurements", "06 Measurements", "measurements"),
+    ("intelligence", "07 Intelligence", "spatial_fusion"),
+    ("report", "08 Report", "report"),
+]
+
+
+def _stage_key_status_to_pipeline(raw: str) -> str:
+    val = (raw or "").upper()
+    if val in ("COMPLETED", "COMPLETE", "SUCCEEDED", "SUCCESS"):
+        return "done"
+    if val in ("FAILED", "ERROR"):
+        return "failed"
+    if val in ("IN_PROGRESS", "PROCESSING", "RUNNING"):
+        return "running"
+    if val == "SKIPPED_LIGHT_MODE":
+        return "skipped_light_mode"
+    return "pending"
+
+
+def build_mission_pipeline_state(
+    mission_data: dict[str, Any],
+    job_data: dict[str, Any] | None = None,
+    reconstruction_data: dict[str, Any] | None = None,
+    lightweight_mode: bool = False,
+    request_id: str | None = None,
+) -> dict[str, Any]:
+    """Build canonical mission.pipeline model: UPLOADED_AWAITING_COMPUTE, QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED."""
+    job = job_data or {}
+    proc = mission_data.get("processing") if isinstance(mission_data.get("processing"), dict) else {}
+    raw_status = str(mission_data.get("status") or "").strip().lower()
+    job_status = str(job.get("status") or "").strip().upper()
+    job_stage = str(job.get("stage") or proc.get("step") or "").strip().lower()
+
+    if raw_status in ("cancelled", "canceled") or job_status in ("CANCELLED", "CANCELED"):
+        state = "CANCELLED"
+        failed_stage = None
+        err_msg = job.get("error_message") or mission_data.get("error") or "Processing was cancelled."
+        breakdown: dict[str, str] = {}
+    else:
+        mission_status, failed_stage, err_msg, breakdown = resolve_mission_status(
+            mission_data,
+            job_data=job_data,
+            reconstruction_data=reconstruction_data,
+        )
+        if mission_status == MissionStatus.QUEUED:
+            state = "QUEUED"
+        elif mission_status == MissionStatus.PROCESSING:
+            state = "RUNNING"
+        elif mission_status in (MissionStatus.FAILED, MissionStatus.INTERRUPTED):
+            state = "FAILED"
+        elif mission_status in (MissionStatus.COMPLETE, MissionStatus.PARTIAL):
+            state = "COMPLETED"
+        elif lightweight_mode:
+            state = "UPLOADED_AWAITING_COMPUTE"
+        else:
+            state = "UPLOADED_AWAITING_COMPUTE" if raw_status in ("video_uploaded", "uploaded") else "QUEUED" if raw_status == "queued" else "UPLOADED_AWAITING_COMPUTE"
+
+    video = mission_data.get("video") if isinstance(mission_data.get("video"), dict) else {}
+    has_video = bool(video.get("size_bytes") or video.get("storage_key") or video.get("url") or mission_data.get("video_path"))
+    has_quality = bool(mission_data.get("quality") or mission_data.get("frameQuality"))
+    has_det = bool(mission_data.get("detections")) or bool(mission_data.get("findings"))
+    has_tracks = bool(mission_data.get("tracks"))
+    recon = reconstruction_data or (mission_data.get("reconstruction") if isinstance(mission_data.get("reconstruction"), dict) else {})
+    has_recon = int(recon.get("registered_cameras") or 0) >= 3 or int(recon.get("mesh_faces") or 0) > 0
+    has_meas = bool(mission_data.get("measurements"))
+    has_intel = bool(mission_data.get("objects_3d"))
+    has_report = bool(mission_data.get("report_path") or (mission_data.get("report") or {}).get("url"))
+
+    evidence_map = {
+        "video": has_video,
+        "quality": has_quality,
+        "detection": has_det,
+        "trajectory": has_tracks,
+        "reconstruction": has_recon,
+        "measurements": has_meas,
+        "intelligence": has_intel,
+        "report": has_report,
+    }
+    stage_timings = proc.get("stage_timings") if isinstance(proc.get("stage_timings"), dict) else {}
+
+    stages: list[dict[str, Any]] = []
+    done_count = 0
+    current_stage = None
+    for idx, (sid, label, breakdown_key) in enumerate(PIPELINE_STAGE_ORDER):
+        timing = stage_timings.get(sid) if isinstance(stage_timings.get(sid), dict) else {}
+        st = _stage_key_status_to_pipeline(breakdown.get(breakdown_key, ""))
+        if st == "pending" and evidence_map.get(sid):
+            st = "done"
+        if state == "RUNNING" and st == "pending" and job_stage and (sid in job_stage or breakdown_key in job_stage):
+            st = "running"
+        if state == "FAILED" and failed_stage and (sid in str(failed_stage).lower() or breakdown_key in str(failed_stage).lower()):
+            st = "failed"
+        if state == "UPLOADED_AWAITING_COMPUTE" and idx > 0 and st == "pending":
+            st = "skipped_light_mode"
+        if st == "done":
+            done_count += 1
+        if st == "running" and current_stage is None:
+            current_stage = sid
+        stages.append(
+            {
+                "id": sid,
+                "label": label,
+                "status": st,
+                "started_at": timing.get("started_at"),
+                "completed_at": timing.get("completed_at"),
+                "duration_seconds": timing.get("duration_seconds"),
+            }
+        )
+
+    if state == "RUNNING":
+        raw_pct = job.get("progress") if job.get("progress") is not None else proc.get("progress")
+        percent = int(raw_pct) if raw_pct is not None else int((done_count / len(PIPELINE_STAGE_ORDER)) * 100)
+        percent = max(0, min(99, percent))
+        if current_stage is None and job_stage:
+            current_stage = job_stage
+    elif state == "COMPLETED":
+        percent = 100
+    else:
+        percent = 0
+
+    return {
+        "state": state,
+        "current_stage": current_stage,
+        "percent": percent,
+        "started_at": job.get("started_at") or proc.get("started_at"),
+        "completed_at": job.get("completed_at") or proc.get("completed_at"),
+        "failed_stage": failed_stage if state == "FAILED" else None,
+        "error_summary": err_msg if state == "FAILED" else None,
+        "request_id": request_id or job.get("request_id") or proc.get("request_id"),
+        "stages": stages,
+    }

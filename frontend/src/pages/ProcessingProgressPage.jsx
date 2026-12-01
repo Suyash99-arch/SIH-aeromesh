@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { fetchHealthWithRetry, getMission, getProcessingStatus, processVideo } from "../api/missions";
 import { useUI } from "../context/UIContext";
 import { getStageStatusLabel } from "../utils/stageStatus";
+import { deriveMissionPipelineState } from "../utils/pipelineState";
+import AwaitingComputeBanner from "../components/AwaitingComputeBanner";
 import "./ProcessingProgress.css";
 
 const defaultStages = [
@@ -218,7 +220,9 @@ export default function ProcessingProgressPage({ mission, navigate }) {
     </section>
   );
 
-  if (healthConfigChecked && lightweightMode) {
+  const pipelineState = deriveMissionPipelineState(mission, healthConfig);
+
+  if (healthConfigChecked && lightweightMode && !pipelineState.isCompleted) {
     return (
       <div className="processing-page">
         <div className="page-header">
@@ -227,11 +231,37 @@ export default function ProcessingProgressPage({ mission, navigate }) {
             <h1>{mission.name || mission.id || t("processing.title")}</h1>
             <p>{t("processing.subtitle")}</p>
           </div>
+          <div className="status-badge" data-status="awaiting_compute">
+            AWAITING LOCAL COMPUTE
+          </div>
         </div>
-        <div className="runtime-capability-notice" role="status">
-          {t("processing.lightweightUploadComplete")}
-        </div>
+        <AwaitingComputeBanner mission={mission} />
         <div className="processing-grid" style={{ marginTop: "1rem" }}>
+          <section className="section">
+            <h3>Pipeline Stages (8)</h3>
+            <div className="stages-list" style={{ display: "grid", gap: "8px" }}>
+              {pipelineState.stages.map((st) => (
+                <div
+                  key={st.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    padding: "8px 10px",
+                    borderRadius: "6px",
+                    border: "1px solid rgba(148, 163, 184, 0.2)",
+                    fontSize: "12px",
+                  }}
+                >
+                  <span>
+                    <strong style={{ marginRight: "8px" }}>{st.icon}</strong>
+                    {st.fullName}
+                  </span>
+                  <span style={{ opacity: 0.85 }}>{st.label}</span>
+                </div>
+              ))}
+            </div>
+          </section>
           {renderVideoInfoSection()}
         </div>
       </div>

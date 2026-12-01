@@ -2853,6 +2853,16 @@ async def get_mission(mission_id: str, request: Request, current_user: Optional[
     except Exception as exc:
         logger.warning("Could not assemble canonical summary for mission %s: %s", m_id, exc)
 
+    from backend.status import build_mission_pipeline_state
+    job_id = mission.data.get("processing_job_id")
+    job_data = get_job(str(job_id)) if job_id else None
+    mission_dict["pipeline"] = build_mission_pipeline_state(
+        mission.data,
+        job_data=job_data,
+        reconstruction_data=mission.data.get("reconstruction") if isinstance(mission.data.get("reconstruction"), dict) else None,
+        lightweight_mode=is_lightweight_profile(),
+    )
+
     return _etag_json_response({
         "success": True,
         "mission": mission_dict,
@@ -4906,8 +4916,16 @@ async def get_processing_status(mission_id: str):
     progress_percent = 0 if is_mission_queued else (100 if is_mission_complete else (job.get("progress_percent", 0) if job else 0))
     queue_pos = mission.get("queue_position", 1 if is_mission_queued else 0)
 
+    from backend.status import build_mission_pipeline_state
+    pipeline_state = build_mission_pipeline_state(
+        mission.data,
+        job_data=job,
+        lightweight_mode=is_lightweight_profile(),
+    )
+
     return {
         "success": True,
+        "pipeline": pipeline_state,
         "mission_id": mission_id,
         "job_id": job_id,
         "status": overall_status,
