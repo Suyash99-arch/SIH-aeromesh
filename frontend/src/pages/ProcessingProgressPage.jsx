@@ -257,7 +257,7 @@ export default function ProcessingProgressPage({ mission, navigate }) {
                     <strong style={{ marginRight: "8px" }}>{st.icon}</strong>
                     {st.fullName}
                   </span>
-                  <span style={{ opacity: 0.85 }}>{st.label}</span>
+                  <span style={{ opacity: 0.85 }}>{st.statusLabel}</span>
                 </div>
               ))}
             </div>
