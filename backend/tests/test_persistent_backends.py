@@ -226,7 +226,25 @@ def test_s3_presign_complete_abort_quota_and_delete_prefix(tmp_path, monkeypatch
         assert st["budget_mb"] == 30
         assert st["used_mb"] >= 5.0
 
-        # 5. Delete mission removes S3 prefix + DB rows
+        # 6. Keep-alive /ping and ETag 304 + pagination on /missions
+        ping_res = client.get("/api/v1/ping")
+        assert ping_res.status_code == 200
+        assert ping_res.json()["ok"] is True
+
+        m_list = client.get("/api/v1/missions?limit=10&offset=0", headers=hdr)
+        assert m_list.status_code == 200
+        etag = m_list.headers.get("ETag")
+        assert etag
+        m_list_304 = client.get("/api/v1/missions?limit=10&offset=0", headers={**hdr, "If-None-Match": etag})
+        assert m_list_304.status_code == 304
+
+        m_detail = client.get(f"/api/v1/missions/{mid}", headers=hdr)
+        assert m_detail.status_code == 200
+        d_etag = m_detail.headers.get("ETag")
+        assert d_etag
+        assert client.get(f"/api/v1/missions/{mid}", headers={**hdr, "If-None-Match": d_etag}).status_code == 304
+
+        # 7. Delete mission removes S3 prefix + DB rows
         d = client.delete(f"/api/v1/missions/{mid}", headers=hdr)
         assert d.status_code == 200, d.text
         assert f"missions/{mid}/" in fake_s3.deleted_prefixes

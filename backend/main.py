@@ -410,6 +410,8 @@ if cors_origins_env:
             allowed_origins_list.append(o)
 
 # 2. HTTP Security Headers
+from starlette.middleware.gzip import GZipMiddleware
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(SecurityHeadersMiddleware)
 
 # 3. URL Compatibility & Normalization Middleware (Fixes 404s for /missions and /api/v1/...)
@@ -1679,6 +1681,13 @@ async def estimate_system_eta(
 
 
 @app.get("/health")
+@app.get("/ping")
+@app.get("/api/v1/ping")
+async def keepalive_ping():
+    """Lightweight keep-alive endpoint (no DB call) for UptimeRobot."""
+    return {"ok": True, "status": "alive"}
+
+
 @app.get("/api/health", deprecated=True)
 @app.get("/api/v1/health")
 async def health():
@@ -2744,10 +2753,24 @@ async def compare_missions(
     }
 
 
+def _etag_json_response(payload: Any, request: Optional[Request], max_age: int = 5) -> Response:
+    import hashlib
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    stable_text = re.sub(rb'"(?:generated_at|timestamp)":"[^"]*"', b'""', encoded)
+    etag = f'"{hashlib.sha256(stable_text).hexdigest()[:24]}"'
+    if request is not None and request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": f"private, max-age={max_age}"})
+    return Response(
+        content=encoded,
+        media_type="application/json",
+        headers={"ETag": etag, "Cache-Control": f"private, max-age={max_age}"},
+    )
+
+
 @app.get("/api/v1/missions/{mission_id}")
 @app.get("/api/missions/{mission_id}")
 @app.get("/missions/{mission_id}")
-async def get_mission(mission_id: str, current_user: Optional[UserRecord] = Depends(get_current_user_optional)):
+async def get_mission(mission_id: str, request: Request, current_user: Optional[UserRecord] = Depends(get_current_user_optional)):
     """Get mission details"""
     mission = MissionData(mission_id)
     if not mission.data:
@@ -2830,10 +2853,10 @@ async def get_mission(mission_id: str, current_user: Optional[UserRecord] = Depe
     except Exception as exc:
         logger.warning("Could not assemble canonical summary for mission %s: %s", m_id, exc)
 
-    return {
+    return _etag_json_response({
         "success": True,
-        "mission": mission_dict
-    }
+        "mission": mission_dict,
+    }, request)
 
 
 @app.get("/api/v1/missions/{mission_id}/summary")
@@ -3027,22 +3050,28 @@ def _annotate_duplicate_source_videos(missions: List[Dict[str, Any]]) -> List[Di
 @app.get("/api/missions")
 @app.get("/missions")
 async def list_missions(
+    request: Request,
     include_benchmarks: bool = Query(False),
+    limit: Optional[int] = Query(None, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     current_user: Optional[UserRecord] = Depends(get_current_user_optional),
 ):
-    """List missions with strict per-user and per-organization data isolation."""
-    now = time.time()
-
+    """List missions with strict tenant isolation, pagination, and ETag caching."""
     database_engine = get_configured_engine()
     if database_engine is not None and check_database(database_engine):
         with session_scope(database_engine) as session:
             missions_list = _annotate_duplicate_source_videos(
                 MissionRepository(session).list(user=current_user, include_benchmarks=include_benchmarks)
             )
-            return {
-                "success": True,
-                "missions": missions_list,
-            }
+            total_count = len(missions_list)
+            if limit is not None:
+                missions_list = missions_list[offset : offset + limit]
+            elif offset:
+                missions_list = missions_list[offset:]
+            return _etag_json_response(
+                {"success": True, "missions": missions_list, "total": total_count},
+                request,
+            )
     missions = []
     for mission_file in MISSIONS_DIR.glob("*.json"):
         try:

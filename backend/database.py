@@ -139,7 +139,10 @@ def create_database_engine(database_url: str | None = None):
         if url.startswith("sqlite")
         else _postgres_connect_args(url)
     )
-    engine = create_engine(url, future=True, pool_pre_ping=True, connect_args=connect_args)
+    engine_kwargs = {"future": True, "pool_pre_ping": True, "connect_args": connect_args}
+    if not url.startswith("sqlite"):
+        engine_kwargs.update(pool_size=5, max_overflow=5, pool_recycle=300, pool_timeout=15)
+    engine = create_engine(url, **engine_kwargs)
     if url.startswith("sqlite"):
         from sqlalchemy import event
         @event.listens_for(engine, "connect")
@@ -266,9 +269,13 @@ def check_database(database_engine=None) -> bool:
     active_engine = database_engine or get_configured_engine()
     if active_engine is None:
         return False
-    try:
-        with active_engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
-        return True
-    except Exception:
-        return False
+    for attempt in range(2):
+        try:
+            with active_engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+            return True
+        except Exception:
+            if attempt == 0:
+                import time
+                time.sleep(0.4)
+    return False
