@@ -4501,7 +4501,10 @@ async def get_mission_video_proxy(mission_id: str, request: Request):
         f"missions/{mission_id}/original/video.mp4",
         f"missions/{mission_id}/video.mp4",
     ]:
-        if storage.exists(key_candidate) and hasattr(storage, "_path"):
+        if storage.exists(key_candidate):
+            if not hasattr(storage, "_path"):
+                from fastapi.responses import RedirectResponse
+                return RedirectResponse(url=storage.signed_url(key_candidate), status_code=307)
             cand = storage._path(key_candidate)
             if cand.is_file() and is_safe(cand):
                 original_path = cand
