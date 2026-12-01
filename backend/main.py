@@ -215,10 +215,31 @@ def detect_entry_exit_points(*args, **kwargs):
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("AEROMESH_DATA_DIR", str(BASE_DIR / "data"))).resolve()
 MISSIONS_DIR = DATA_DIR / "missions"
-MAX_UPLOAD_SIZE_BYTES = max(1, int(os.getenv("MAX_UPLOAD_SIZE_BYTES", str(500 * 1024 * 1024))))
+MAX_UPLOAD_MB = max(1, int(os.getenv("MAX_UPLOAD_MB", "500")))
+MAX_UPLOAD_SIZE_BYTES = max(1, int(os.getenv("MAX_UPLOAD_SIZE_BYTES", str(MAX_UPLOAD_MB * 1024 * 1024))))
+STORAGE_QUOTA_PER_USER_MB = max(1, int(os.getenv("STORAGE_QUOTA_PER_USER_MB", "3072")))
+BUCKET_SOFT_LIMIT_MB = max(1, int(os.getenv("BUCKET_SOFT_LIMIT_MB", "9000")))
 MAX_STORAGE_BYTES = max(1, int(os.getenv("MAX_STORAGE_BYTES", str(50 * 1024 * 1024 * 1024))))
 DIRECT_UPLOAD_LIMIT_BYTES = 4 * 1024 * 1024
 MAX_VIDEO_DURATION_SECONDS = min(180.0, max(1.0, float(os.getenv("MAX_VIDEO_DURATION_SECONDS", "180"))))
+
+
+def _is_s3_configured() -> bool:
+    storage_type = os.getenv("STORAGE_BACKEND", "").strip().lower()
+    bucket = os.getenv("S3_BUCKET", "").strip()
+    return storage_type != "local" and (storage_type == "s3" or (not storage_type and bool(bucket)))
+
+
+def _require_writable_database() -> None:
+    """Fail writes cleanly with 503 when DATABASE_URL is configured but unreachable."""
+    if not os.getenv("DATABASE_URL", "").strip():
+        return
+    engine = get_configured_engine()
+    if engine is None or not check_database(engine):
+        raise HTTPException(
+            status_code=503,
+            detail="Database is unreachable. Please retry shortly.",
+        )
 
 # Configure application and Uvicorn logs explicitly. Render's Uvicorn logging
 # config may already have installed stderr handlers before this module loads.
@@ -834,6 +855,7 @@ class MissionData:
     def save(self, *, failure_stage: str = "db_update"):
         if "id" not in self.data:
             self.data["id"] = self.mission_id
+        _require_writable_database()
         database_engine = get_configured_engine()
         if database_engine is not None:
             try:
@@ -1668,11 +1690,11 @@ async def health():
     elif database_engine is None:
         db_status = "json_fallback"
     elif not check_database(database_engine):
-        db_status = "db_unreachable"
+        db_status = "unreachable"
     else:
         db_status = "ok"
 
-    s3_configured = os.getenv("STORAGE_BACKEND", "").strip().lower() == "s3" or bool(os.getenv("S3_BUCKET"))
+    s3_configured = _is_s3_configured()
     storage_status = "s3" if s3_configured else "local_ephemeral"
     pipeline_on = is_pipeline_enabled()
     pipeline_mode = get_pipeline_mode()
@@ -1693,8 +1715,8 @@ async def health():
     mounted_prefixes = sorted(list(prefixes))
 
     return {
-        "status": "healthy" if db_status not in ("migration_failed", "db_unreachable") else "degraded",
-        "ok": True,
+        "status": "healthy" if db_status not in ("migration_failed", "unreachable") else "degraded",
+        "ok": db_status not in ("migration_failed", "unreachable"),
         "version": fastapi_app.version,
         "git_commit": git_commit,
         "db": db_status,
@@ -1721,10 +1743,12 @@ async def health():
 
 @app.get("/api/v1/config")
 async def api_config():
-    s3_configured = os.getenv("STORAGE_BACKEND", "").strip().lower() == "s3" or bool(os.getenv("S3_BUCKET"))
+    s3_configured = _is_s3_configured()
     return {
         "max_upload_size_bytes": MAX_UPLOAD_SIZE_BYTES,
         "max_upload_size_mb": round(MAX_UPLOAD_SIZE_BYTES / (1024 * 1024), 1),
+        "storage_quota_per_user_mb": STORAGE_QUOTA_PER_USER_MB,
+        "bucket_soft_limit_mb": BUCKET_SOFT_LIMIT_MB,
         "allowed_video_extensions": [".mp4", ".mov", ".avi", ".mkv", ".webm"],
         "direct_upload_limit_bytes": DIRECT_UPLOAD_LIMIT_BYTES,
         "chunk_size_bytes": CHUNK_SIZE_BYTES,
@@ -1882,6 +1906,7 @@ class RegisterRequest(BaseModel):
 @app.post("/api/auth/register", dependencies=[Depends(rate_limit_dependency)])
 async def register(req: RegisterRequest, response: Response):
     """Register a new user account supporting Government/Org and Individual portals with Argon2id hashing."""
+    _require_writable_database()
     email = req.email.strip().lower()
     if not email or "@" not in email or "." not in email:
         raise HTTPException(
@@ -2927,9 +2952,11 @@ async def update_mission_georeference(mission_id: str, req: GeoreferenceUpdateRe
 @app.delete("/missions/{mission_id}")
 async def delete_mission(
     mission_id: str,
+    request: Request,
     current_user: Optional[UserRecord] = Depends(get_current_user_optional),
 ):
     """Delete a mission and its stored artifacts."""
+    _require_writable_database()
     mission = MissionData(mission_id)
     if not mission.data:
         raise HTTPException(status_code=404, detail="Mission not found")
@@ -2938,22 +2965,25 @@ async def delete_mission(
 
     video_info = mission.data.get("video") or {}
     storage_key = video_info.get("storage_key")
-    if storage_key:
-        try:
-            get_storage(DATA_DIR / "objects").delete(storage_key)
-        except Exception as exc:
-            request_id = getattr(request.state, "request_id", None) or str(uuid.uuid4())
-            logger.exception(
-                "Unable to delete mission video mission_id=%s request_id=%s method=%s path=%s",
-                mission_id,
-                request_id,
-                request.method,
-                request.url.path,
-            )
-            raise HTTPException(
-                status_code=500,
-                detail={"message": "Mission video could not be deleted", "request_id": request_id},
-            ) from exc
+    storage = get_storage(DATA_DIR / "objects")
+    try:
+        if hasattr(storage, "delete_prefix"):
+            storage.delete_prefix(f"missions/{mission_id}/")
+        if storage_key:
+            storage.delete(storage_key)
+    except Exception as exc:
+        request_id = getattr(request.state, "request_id", None) or str(uuid.uuid4())
+        logger.exception(
+            "Unable to delete mission video mission_id=%s request_id=%s method=%s path=%s",
+            mission_id,
+            request_id,
+            request.method,
+            request.url.path,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail={"message": "Mission video could not be deleted", "request_id": request_id},
+        ) from exc
 
     # Remove mission file
     mission_file = MISSIONS_DIR / f"{mission_id}.json"
@@ -3611,6 +3641,8 @@ async def upload_video_chunk(
         raise HTTPException(status_code=400, detail="chunk_index must be less than total_chunks")
     if total_chunks > (MAX_UPLOAD_SIZE_BYTES + CHUNK_SIZE_BYTES - 1) // CHUNK_SIZE_BYTES:
         raise HTTPException(status_code=413, detail="Upload exceeds the configured file-size limit")
+    if chunk_index == 0:
+        _enforce_upload_quota(current_user, incoming_size_hint := min(total_chunks * CHUNK_SIZE_BYTES, MAX_UPLOAD_SIZE_BYTES))
 
     try:
         session_dir = upload_directory(DATA_DIR, mission_id, upload_id)
@@ -3746,12 +3778,46 @@ async def get_mission_thumbnail(mission_id: str, filename: str):
     return FileResponse(thumb_path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
 
 
-@app.get("/api/v1/storage")
-async def get_storage_usage(current_user: Optional[UserRecord] = Depends(get_current_user_optional)):
-    """Return measured local mission artifact usage for the dashboard budget meter."""
-    budget_mb = max(1, int(os.getenv("STORAGE_BUDGET_MB", "300")))
-    roots = [DATA_DIR / "missions", DATA_DIR / "objects" / "missions"]
+def _compute_storage_breakdown(current_user: Optional[UserRecord]) -> tuple[Dict[str, int], int]:
+    """Compute per-mission stored bytes for current_user and total bucket/local bytes."""
     mission_sizes: Dict[str, int] = {}
+    total_bucket_bytes = 0
+
+    database_engine = get_configured_engine()
+    if database_engine is not None and check_database(database_engine):
+        try:
+            from backend.models import Mission as MissionModel, Video as VideoModel, ReconstructionAsset as AssetModel
+            with session_scope(database_engine) as session:
+                missions_rows = session.query(MissionModel).all()
+                for m_row in missions_rows:
+                    vid_rows = session.query(VideoModel).filter(VideoModel.mission_id == m_row.id).all()
+                    asset_rows = session.query(AssetModel).filter(AssetModel.mission_id == m_row.id).all()
+                    vid_bytes = 0
+                    for v in vid_rows:
+                        meta = v.metadata_json if isinstance(v.metadata_json, dict) else {}
+                        vid_bytes += int(meta.get("size_bytes") or 0)
+                    payload_vid = (m_row.payload or {}).get("video") if isinstance(m_row.payload, dict) else {}
+                    payload_vid_bytes = int((payload_vid or {}).get("size_bytes") or 0)
+                    m_bytes = max(vid_bytes, payload_vid_bytes)
+                    for a in asset_rows:
+                        meta = a.metadata_json if isinstance(a.metadata_json, dict) else {}
+                        m_bytes += int(meta.get("size_bytes") or 0)
+                    total_bucket_bytes += m_bytes
+                    try:
+                        check_mission_access(
+                            m_row.id,
+                            current_user,
+                            m_row.created_by or m_row.owner_id or m_row.operator,
+                            m_row.organization_name,
+                        )
+                        if m_bytes > 0:
+                            mission_sizes[m_row.id] = m_bytes
+                    except HTTPException:
+                        continue
+        except Exception as exc:
+            logger.warning("DB storage usage query fallback to local scan: %s", exc)
+
+    roots = [DATA_DIR / "missions", DATA_DIR / "objects" / "missions"]
     for root in roots:
         if not root.exists():
             continue
@@ -3759,6 +3825,7 @@ async def get_storage_usage(current_user: Optional[UserRecord] = Depends(get_cur
             try:
                 if child.is_dir():
                     size = sum(p.stat().st_size for p in child.rglob("*") if p.is_file())
+                    total_bucket_bytes = max(total_bucket_bytes, size)
                     mission = MissionData(child.name)
                     if mission.data:
                         try:
@@ -3771,28 +3838,237 @@ async def get_storage_usage(current_user: Optional[UserRecord] = Depends(get_cur
                             continue
                     elif current_user and current_user.role != ROLE_ADMIN:
                         continue
-                    mission_sizes[child.name] = mission_sizes.get(child.name, 0) + size
-                elif child.is_file() and child.suffix.lower() == ".json":
-                    mission = MissionData(child.stem)
-                    if mission.data:
-                        try:
-                            check_mission_access(
-                                child.stem, current_user,
-                                mission.data.get("created_by") or mission.data.get("owner_id") or mission.data.get("operator"),
-                                mission.data.get("organization_name"),
-                            )
-                        except HTTPException:
-                            continue
-                    elif current_user and current_user.role != ROLE_ADMIN:
-                        continue
-                    mission_sizes[child.stem] = mission_sizes.get(child.stem, 0) + child.stat().st_size
+                    mission_sizes[child.name] = max(mission_sizes.get(child.name, 0), size)
             except (OSError, PermissionError):
                 continue
+
+    if _is_s3_configured():
+        try:
+            storage = get_storage(DATA_DIR / "objects")
+            if hasattr(storage, "total_usage_bytes"):
+                total_bucket_bytes = max(total_bucket_bytes, storage.total_usage_bytes())
+        except Exception:
+            pass
+
+    return mission_sizes, total_bucket_bytes
+
+
+def _enforce_upload_quota(current_user: Optional[UserRecord], incoming_bytes: int) -> None:
+    mission_sizes, total_bucket_bytes = _compute_storage_breakdown(current_user)
+    user_used_bytes = sum(mission_sizes.values())
+    user_limit_bytes = STORAGE_QUOTA_PER_USER_MB * 1024 * 1024
+    if user_used_bytes + incoming_bytes > user_limit_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Storage quota exceeded ({STORAGE_QUOTA_PER_USER_MB} MB per-user limit). Delete unused missions to free space.",
+        )
+    bucket_limit_bytes = BUCKET_SOFT_LIMIT_MB * 1024 * 1024
+    if total_bucket_bytes + incoming_bytes > bucket_limit_bytes:
+        raise HTTPException(
+            status_code=507,
+            detail=f"Storage bucket soft limit reached ({BUCKET_SOFT_LIMIT_MB} MB). Delete unused missions to free space.",
+        )
+
+
+@app.post("/api/v1/missions/{mission_id}/upload/presign")
+@app.post("/api/missions/{mission_id}/upload/presign")
+async def presign_video_upload(
+    mission_id: str,
+    payload: Dict[str, Any],
+    current_user: Optional[UserRecord] = Depends(get_current_user_optional),
+):
+    """Issue direct-to-S3 presigned PUT or multipart URLs, or instruct client to use chunked upload for local storage."""
+    _require_writable_database()
+    mission = MissionData(mission_id)
+    if not mission.data:
+        raise HTTPException(status_code=404, detail="Mission not found")
+    check_mission_access(mission_id, current_user, mission.data.get("created_by") or mission.data.get("operator"))
+
+    filename = str(payload.get("filename") or "").strip()
+    if not filename or ".." in filename or "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    safe_name = sanitize_filename(filename)
+    if Path(safe_name).suffix.lower() not in {".mp4", ".mov", ".avi", ".mkv", ".webm"}:
+        raise HTTPException(status_code=400, detail="Only MP4, MOV, AVI, MKV, and WebM video files are supported")
+
+    size_bytes = int(payload.get("size_bytes") or 0)
+    if size_bytes <= 0:
+        raise HTTPException(status_code=400, detail="size_bytes must be positive")
+    if size_bytes > MAX_UPLOAD_SIZE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Video exceeds the configured {MAX_UPLOAD_SIZE_BYTES // (1024 * 1024)} MB upload limit.",
+        )
+    _enforce_upload_quota(current_user, size_bytes)
+
+    storage = get_storage(DATA_DIR / "objects")
+    if not hasattr(storage, "create_multipart_upload"):
+        return {"success": True, "mode": "chunked"}
+
+    content_type = str(payload.get("content_type") or "video/mp4").strip() or "video/mp4"
+    storage_key = mission_object_key(mission_id, safe_name)
+    single_put_threshold = 16 * 1024 * 1024
+
+    if size_bytes <= single_put_threshold:
+        upload_url = storage.presign_put_url(storage_key, content_type=content_type)
+        return {
+            "success": True,
+            "mode": "single_put",
+            "storage_key": storage_key,
+            "content_type": content_type,
+            "upload_url": upload_url,
+            "part_size": size_bytes,
+            "parts": [],
+        }
+
+    import math
+    part_size = max(5 * 1024 * 1024, min(16 * 1024 * 1024, math.ceil(size_bytes / 100)))
+    total_parts = math.ceil(size_bytes / part_size)
+    upload_id = storage.create_multipart_upload(storage_key, content_type=content_type)
+    parts = [
+        {
+            "part_number": part_num,
+            "upload_url": storage.presign_part_url(storage_key, upload_id, part_num),
+        }
+        for part_num in range(1, total_parts + 1)
+    ]
+    return {
+        "success": True,
+        "mode": "multipart",
+        "upload_id": upload_id,
+        "storage_key": storage_key,
+        "content_type": content_type,
+        "part_size": part_size,
+        "parts": parts,
+    }
+
+
+@app.post("/api/v1/missions/{mission_id}/upload/complete")
+@app.post("/api/missions/{mission_id}/upload/complete")
+async def complete_presigned_upload(
+    mission_id: str,
+    payload: Dict[str, Any],
+    current_user: Optional[UserRecord] = Depends(get_current_user_optional),
+):
+    """Finalize a direct-to-S3 upload, verify object size/quota server-side, and persist mission metadata."""
+    _require_writable_database()
+    mission = MissionData(mission_id)
+    if not mission.data:
+        raise HTTPException(status_code=404, detail="Mission not found")
+    check_mission_access(mission_id, current_user, mission.data.get("created_by") or mission.data.get("operator"))
+
+    storage_key = str(payload.get("storage_key") or "").strip()
+    if not storage_key or not storage_key.startswith(f"missions/{mission_id}/") or ".." in storage_key:
+        raise HTTPException(status_code=400, detail="Invalid storage_key for mission")
+
+    storage = get_storage(DATA_DIR / "objects")
+    if not hasattr(storage, "head_object"):
+        raise HTTPException(status_code=400, detail="Direct upload completion requires S3 storage backend")
+
+    upload_id = payload.get("upload_id")
+    parts = payload.get("parts") or []
+    if upload_id and parts:
+        storage.complete_multipart_upload(storage_key, str(upload_id), parts)
+
+    obj_meta = storage.head_object(storage_key)
+    size_bytes = int(obj_meta.get("size_bytes") or 0)
+    if size_bytes <= 0:
+        storage.delete(storage_key)
+        raise HTTPException(status_code=400, detail="Uploaded object is empty")
+    if size_bytes > MAX_UPLOAD_SIZE_BYTES:
+        storage.delete(storage_key)
+        raise HTTPException(
+            status_code=413,
+            detail=f"Video exceeds the configured {MAX_UPLOAD_SIZE_BYTES // (1024 * 1024)} MB upload limit.",
+        )
+    try:
+        _enforce_upload_quota(current_user, size_bytes)
+    except HTTPException:
+        storage.delete(storage_key)
+        raise
+
+    filename = sanitize_filename(str(payload.get("filename") or Path(storage_key).name))
+    lightweight = is_lightweight_profile()
+    video_info = {
+        "filename": filename,
+        "url": storage.signed_url(storage_key),
+        "storage_key": storage_key,
+        "content_type": obj_meta.get("content_type") or str(payload.get("content_type") or "video/mp4"),
+        "size_bytes": size_bytes,
+        "sha256": obj_meta.get("etag") or "",
+        "size_mb": round(size_bytes / (1024 * 1024), 2),
+        "fps": 0.0,
+        "total_frames": 0,
+        "duration_seconds": 0.0,
+        "resolution": None,
+        "codec": "unknown",
+        "thumbnails": [],
+        "thumbnail_previews": [],
+        "thumbnail_preview_available": False,
+        "processing_profile": "lightweight" if lightweight else "heavy",
+        "storage_persistence": "durable",
+        "processing_message": (
+            "Upload complete - heavy reconstruction requires the full compute profile"
+            if lightweight
+            else "Upload complete - full compute profile is available"
+        ),
+    }
+    mission.update(
+        {
+            "status": "video_uploaded",
+            "video": video_info,
+            "frames": 0,
+            "duration": "—",
+        },
+        failure_stage="db_update",
+    )
+    database_engine = get_configured_engine()
+    if database_engine is not None and check_database(database_engine):
+        with session_scope(database_engine) as session:
+            MissionRepository(session).record_video(mission_id, video_info)
+    _missions_list_cache["timestamp"] = 0.0
+    _missions_list_cache["data"] = []
+    resp = _upload_response(video_info)
+    resp["status"] = "upload_complete"
+    return resp
+
+
+@app.post("/api/v1/missions/{mission_id}/upload/abort")
+@app.post("/api/missions/{mission_id}/upload/abort")
+async def abort_presigned_upload(
+    mission_id: str,
+    payload: Dict[str, Any],
+    current_user: Optional[UserRecord] = Depends(get_current_user_optional),
+):
+    """Abort an unfinished direct-to-S3 multipart upload so orphaned parts are cleaned up."""
+    mission = MissionData(mission_id)
+    if not mission.data:
+        raise HTTPException(status_code=404, detail="Mission not found")
+    check_mission_access(mission_id, current_user, mission.data.get("created_by") or mission.data.get("operator"))
+
+    storage_key = str(payload.get("storage_key") or "").strip()
+    upload_id = str(payload.get("upload_id") or "").strip()
+    if not storage_key or not storage_key.startswith(f"missions/{mission_id}/") or not upload_id:
+        raise HTTPException(status_code=400, detail="storage_key and upload_id are required")
+
+    storage = get_storage(DATA_DIR / "objects")
+    if hasattr(storage, "abort_multipart_upload"):
+        storage.abort_multipart_upload(storage_key, upload_id)
+    return {"success": True, "aborted": True}
+
+
+@app.get("/api/v1/storage")
+async def get_storage_usage(current_user: Optional[UserRecord] = Depends(get_current_user_optional)):
+    """Return measured mission artifact usage and configured per-user / bucket quotas."""
+    budget_mb = STORAGE_QUOTA_PER_USER_MB
+    mission_sizes, total_bucket_bytes = _compute_storage_breakdown(current_user)
     used_bytes = sum(mission_sizes.values())
     return {
         "used_mb": round(used_bytes / (1024 * 1024), 2),
         "budget_mb": budget_mb,
         "within_budget": used_bytes <= budget_mb * 1024 * 1024,
+        "bucket_used_mb": round(total_bucket_bytes / (1024 * 1024), 2),
+        "bucket_soft_limit_mb": BUCKET_SOFT_LIMIT_MB,
         "missions": {
             mission_id: {"size_mb": round(size / (1024 * 1024), 2), "size_bytes": size}
             for mission_id, size in sorted(mission_sizes.items())
@@ -3813,10 +4089,11 @@ async def download_storage_object(storage_key: str):
     try:
         if not storage.exists(storage_key):
             raise HTTPException(status_code=404, detail="Storage object not found")
-        content_type = "application/octet-stream"
-        if hasattr(storage, "download"):
-            body = storage.download(storage_key)
-            return Response(content=body, media_type=content_type)
+        if not hasattr(storage, "_path"):
+            from fastapi.responses import RedirectResponse
+            return RedirectResponse(url=storage.signed_url(storage_key), status_code=307)
+        content_type = storage.get_content_type(storage_key)
+        return StreamingResponse(storage.get_stream(storage_key), media_type=content_type)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
