@@ -357,7 +357,10 @@ const missionRequestPromises = new Map();
 const loggedMissionStates = new Map();
 let missionListCache = { identity: null, data: null };
 let healthySince = 0;
+let lastHealthCheckAt = 0;
 let lastHealthPayload = null;
+let inFlightHealthPromise = null;
+const MIN_HEALTH_INTERVAL_MS = 15_000;
 
 function getMissionCacheIdentity() {
   const user = getStoredUser();
@@ -368,37 +371,74 @@ function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function parseRetryAfterMs(response) {
+  const raw = response?.headers?.get?.("Retry-After");
+  if (!raw) return 0;
+  const secs = Number(raw);
+  if (Number.isFinite(secs) && secs >= 0) return secs * 1000;
+  const dateMs = Date.parse(raw);
+  return Number.isFinite(dateMs) ? Math.max(0, dateMs - Date.now()) : 0;
+}
+
+function isHtmlErrorBody(text) {
+  const sample = String(text || "").trim().slice(0, 300).toLowerCase();
+  return sample.startsWith("<!doctype") || sample.startsWith("<html") || sample.includes("just a moment") || sample.includes("router_external_target_error");
+}
+
 export async function fetchHealthWithRetry(onState = () => {}) {
-  if (Date.now() - healthySince < 30_000) {
+  if (Date.now() - healthySince < 30_000 && lastHealthPayload) {
     return lastHealthPayload;
   }
-
-  const backoffMs = [0, 2_000, 5_000, 10_000, 15_000, 20_000];
-  for (let attempt = 0; attempt < backoffMs.length; attempt += 1) {
-    if (attempt > 0) {
-      onState("waking");
-      await wait(backoffMs[attempt]);
-    }
-    try {
-      const response = await apiFetch(`/health`, {
-        headers: getAuthHeaders(),
-        credentials: "include",
-      });
-      if (response.ok) {
-        const health = await response.json();
-        if (health?.status === "healthy" || health?.ok === true || health?.backend === "ready") {
-          healthySince = Date.now();
-          lastHealthPayload = health;
-          return health;
-        }
-      }
-    } catch {
-      // Render free instances may take up to a minute to wake.
-    }
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+    return lastHealthPayload;
   }
-  healthySince = 0;
-  lastHealthPayload = null;
-  return null;
+  if (Date.now() - lastHealthCheckAt < MIN_HEALTH_INTERVAL_MS && lastHealthPayload) {
+    return lastHealthPayload;
+  }
+  if (inFlightHealthPromise) {
+    return inFlightHealthPromise;
+  }
+
+  inFlightHealthPromise = (async () => {
+    const backoffMs = [0, 15_000, 20_000, 30_000];
+    for (let attempt = 0; attempt < backoffMs.length; attempt += 1) {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return lastHealthPayload;
+      }
+      if (attempt > 0) {
+        onState("waking");
+        const jitter = 0.8 + Math.random() * 0.4;
+        await wait(Math.round(backoffMs[attempt] * jitter));
+      }
+      try {
+        lastHealthCheckAt = Date.now();
+        const response = await apiFetch(`/health`, {
+          headers: getAuthHeaders(),
+          credentials: "include",
+        });
+        if (response.ok) {
+          const health = await response.json();
+          if (health?.status === "healthy" || health?.ok === true || health?.backend === "ready") {
+            healthySince = Date.now();
+            lastHealthPayload = health;
+            return health;
+          }
+        } else if (response.status === 429 || (response.status >= 502 && response.status <= 504)) {
+          const retryMs = parseRetryAfterMs(response);
+          if (retryMs > 0) await wait(Math.min(retryMs, 60_000));
+        }
+      } catch {
+        // Render free instances may take up to a minute to wake.
+      }
+    }
+    healthySince = 0;
+    lastHealthPayload = null;
+    return null;
+  })().finally(() => {
+    inFlightHealthPromise = null;
+  });
+
+  return inFlightHealthPromise;
 }
 
 const getSeededMission = (missionId) =>
@@ -408,8 +448,8 @@ async function parseResponse(response) {
   const contentType = response.headers.get("content-type") || "";
 
   if (!response.ok) {
-    if (response.status >= 502 && response.status <= 504) {
-      throw new Error("Backend server is waking up or temporarily unavailable. Please try again shortly.");
+    if (response.status === 429 || (response.status >= 502 && response.status <= 504)) {
+      throw new Error("Server is waking up, retrying...");
     }
     if (contentType.includes("application/json")) {
       const data = await response.json();
@@ -417,6 +457,9 @@ async function parseResponse(response) {
     }
 
     const text = await response.text();
+    if (contentType.includes("text/html") || isHtmlErrorBody(text)) {
+      throw new Error("Server is waking up, retrying...");
+    }
     throw new Error(formatApiError(text));
   }
 
@@ -564,7 +607,7 @@ async function fetchMission(missionId, forceRefresh = true) {
       };
     }
 
-    if (response.status >= 502 && response.status <= 504) {
+    if (response.status === 429 || (response.status >= 502 && response.status <= 504)) {
       const lastLogged = loggedMissionStates.get(missionId);
       if (lastLogged !== String(response.status)) {
         loggedMissionStates.set(missionId, String(response.status));
@@ -581,7 +624,7 @@ async function fetchMission(missionId, forceRefresh = true) {
         error: "BACKEND_UNAVAILABLE",
         backendUnavailable: true,
         hasError: true,
-        detail: "Backend server is waking up or temporarily unavailable. Please try again shortly.",
+        detail: "Server is waking up, retrying...",
       };
     }
 
@@ -934,15 +977,23 @@ export async function uploadVideoChunk(missionId, file, onProgress, signal, opti
 
   const waitForBackendHealth = async () => {
     const healthUrl = joinApiUrl(uploadBase, "/health");
-    for (let attempt = 0; attempt < 60; attempt++) {
+    for (let attempt = 0; attempt < 6; attempt++) {
       if (signal?.aborted) throw new Error("Upload cancelled by user");
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        await wait(MIN_HEALTH_INTERVAL_MS);
+        continue;
+      }
+      let extraDelay = 0;
       try {
         const health = await apiFetch(healthUrl, { headers: getAuthHeaders(), signal });
         if (health.ok) return;
+        extraDelay = parseRetryAfterMs(health);
       } catch (error) {
         if (signal?.aborted) throw error;
       }
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const backoff = Math.max(MIN_HEALTH_INTERVAL_MS, Math.min(15_000 * (2 ** attempt), 60_000), extraDelay);
+      const jitter = 0.8 + Math.random() * 0.4;
+      await wait(Math.round(backoff * jitter));
     }
     throw new Error("The upload server is restarting. Please retry in a moment.");
   };
