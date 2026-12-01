@@ -67,14 +67,21 @@ def subsample_binary_ply(src: Path, dst: Path, max_bytes: int = 2_000_000) -> No
             out.write(c)
 
 
-def export_mission(mission_id: str, max_mb: float = 25.0, total_max_mb: float = 60.0) -> Path:
+def export_mission(
+    mission_id: str,
+    max_mb: float = 25.0,
+    total_max_mb: float = 60.0,
+    dest_root: Path | None = None,
+    data_dir: Path | None = None,
+    demo_mode: bool = True,
+) -> Path:
     repo_root = Path(__file__).resolve().parent.parent
-    data_dir = repo_root / "data"
+    data_dir = data_dir or (repo_root / "data")
     src_m = data_dir / "missions" / mission_id
     if not src_m.is_dir():
         raise FileNotFoundError(f"Mission directory not found: {src_m}")
 
-    seed_root = repo_root / "backend" / "demo_seed"
+    seed_root = dest_root or (repo_root / "backend" / "demo_seed")
     dst_m = seed_root / mission_id
     dst_m.mkdir(parents=True, exist_ok=True)
 
@@ -95,11 +102,12 @@ def export_mission(mission_id: str, max_mb: float = 25.0, total_max_mb: float = 
         payload = json.loads(json_file.read_text(encoding="utf-8"))
 
     payload["id"] = mission_id
-    payload["created_by"] = "demo_public"
-    payload["owner_id"] = None
-    payload["organization_name"] = None
-    payload["is_guest"] = False
-    payload["is_demo"] = True
+    if demo_mode:
+        payload["created_by"] = "demo_public"
+        payload["owner_id"] = None
+        payload["organization_name"] = None
+        payload["is_guest"] = False
+        payload["is_demo"] = True
     (dst_m / "mission.json").write_text(json.dumps(payload), encoding="utf-8")
 
     # 2. Metadata JSONs

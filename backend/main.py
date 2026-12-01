@@ -4062,6 +4062,137 @@ async def complete_presigned_upload(
     return resp
 
 
+@app.post("/api/v1/missions/{mission_id}/publish/presign")
+@app.post("/api/missions/{mission_id}/publish/presign")
+async def publish_mission_presign(
+    mission_id: str,
+    payload: Dict[str, Any],
+    current_user: Optional[UserRecord] = Depends(get_current_user_optional),
+):
+    """Issue presigned PUT URLs for publishing locally-processed mission artifacts to S3/R2/B2."""
+    _require_writable_database()
+    mission = MissionData(mission_id)
+    if not mission.data:
+        raise HTTPException(status_code=404, detail="Mission not found")
+    check_mission_access(mission_id, current_user, mission.data.get("created_by") or mission.data.get("owner_id"))
+
+    files = payload.get("files") or []
+    if not isinstance(files, list) or not files:
+        raise HTTPException(status_code=400, detail="files list is required")
+
+    total_bytes = 0
+    for item in files:
+        rel_path = str(item.get("rel_path") or "").strip().lstrip("/")
+        size_bytes = int(item.get("size_bytes") or 0)
+        if not rel_path or ".." in rel_path or rel_path.startswith("/") or "\\" in rel_path:
+            raise HTTPException(status_code=400, detail=f"Invalid artifact path: {rel_path}")
+        if size_bytes <= 0 or size_bytes > MAX_UPLOAD_SIZE_BYTES:
+            raise HTTPException(status_code=413, detail=f"Artifact {rel_path} exceeds size limit")
+        if rel_path.lower().endswith(".glb") and size_bytes > 6 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Published mesh GLB must be under 6 MB")
+        total_bytes += size_bytes
+
+    _enforce_upload_quota(current_user, total_bytes)
+    storage = get_storage(DATA_DIR / "objects")
+    if not hasattr(storage, "presign_put_url"):
+        return {"success": True, "mode": "local", "uploads": {}}
+
+    uploads = {}
+    for item in files:
+        rel_path = str(item["rel_path"]).strip().lstrip("/")
+        content_type = str(item.get("content_type") or "application/octet-stream").strip()
+        storage_key = f"missions/{mission_id}/{rel_path}"
+        uploads[rel_path] = {
+            "storage_key": storage_key,
+            "content_type": content_type,
+            "upload_url": storage.presign_put_url(storage_key, content_type=content_type),
+        }
+    return {"success": True, "mode": "s3", "uploads": uploads}
+
+
+@app.post("/api/v1/missions/{mission_id}/publish/bundle")
+@app.post("/api/missions/{mission_id}/publish/bundle")
+async def publish_mission_bundle(
+    mission_id: str,
+    payload: Dict[str, Any],
+    current_user: Optional[UserRecord] = Depends(get_current_user_optional),
+):
+    """Persist a locally-processed mission bundle (metadata, detections, tracks, 3D assets) under the owner's account."""
+    _require_writable_database()
+    mission = MissionData(mission_id)
+    if not mission.data:
+        raise HTTPException(status_code=404, detail="Mission not found")
+    check_mission_access(mission_id, current_user, mission.data.get("created_by") or mission.data.get("owner_id"))
+
+    metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+    detections = payload.get("detections") if isinstance(payload.get("detections"), (dict, list)) else {}
+    entry_exit = payload.get("entry_exit") if isinstance(payload.get("entry_exit"), dict) else None
+    semantic_scene = payload.get("semantic_scene") if isinstance(payload.get("semantic_scene"), dict) else None
+    recon_meta = payload.get("reconstruction_metadata") if isinstance(payload.get("reconstruction_metadata"), dict) else None
+    uploaded_assets = payload.get("uploaded_assets") if isinstance(payload.get("uploaded_assets"), dict) else {}
+
+    m_dir = MISSIONS_DIR / mission_id
+    m_dir.mkdir(parents=True, exist_ok=True)
+    if detections:
+        (m_dir / "detections.json").write_text(json.dumps(detections), encoding="utf-8")
+    if entry_exit:
+        (m_dir / "entry_exit.json").write_text(json.dumps(entry_exit), encoding="utf-8")
+    if semantic_scene:
+        (m_dir / "semantic_scene.json").write_text(json.dumps(semantic_scene), encoding="utf-8")
+    if recon_meta:
+        (m_dir / "reconstruction").mkdir(parents=True, exist_ok=True)
+        (m_dir / "reconstruction" / "reconstruction_metadata.json").write_text(json.dumps(recon_meta), encoding="utf-8")
+
+    storage = get_storage(DATA_DIR / "objects")
+    assets = dict(mission.data.get("assets") or {})
+    if uploaded_assets.get("mesh_key"):
+        assets["mesh_key"] = uploaded_assets["mesh_key"]
+        assets["mesh"] = f"/api/v1/missions/{mission_id}/reconstruction/mesh"
+    if uploaded_assets.get("point_cloud_key"):
+        assets["point_cloud_key"] = uploaded_assets["point_cloud_key"]
+        assets["pointCloud"] = storage.signed_url(uploaded_assets["point_cloud_key"]) if not hasattr(storage, "_path") else f"/api/v1/storage/{uploaded_assets['point_cloud_key']}"
+    if uploaded_assets.get("video_key"):
+        assets["video"] = f"/api/v1/missions/{mission_id}/video"
+        assets["video_proxy"] = f"/api/v1/missions/{mission_id}/video/proxy"
+
+    video_meta = dict(mission.data.get("video") or metadata.get("video") or {})
+    if uploaded_assets.get("video_key"):
+        video_meta["storage_key"] = uploaded_assets["video_key"]
+        video_meta["storage_persistence"] = "durable" if _is_s3_configured() else "ephemeral"
+        if uploaded_assets.get("video_size_bytes"):
+            video_meta["size_bytes"] = int(uploaded_assets["video_size_bytes"])
+            video_meta["size_mb"] = round(video_meta["size_bytes"] / (1024 * 1024), 2)
+
+    updates = {
+        "status": "complete",
+        "video": video_meta,
+        "assets": assets,
+        "frames": metadata.get("frames") or video_meta.get("total_frames") or mission.data.get("frames", 0),
+        "duration": metadata.get("duration") or mission.data.get("duration", "—"),
+        "detections": detections if isinstance(detections, dict) else {"detections": detections},
+        "tracks": metadata.get("tracks") or (detections.get("tracks") if isinstance(detections, dict) else []) or [],
+        "objects_3d": metadata.get("objects_3d") or (semantic_scene.get("objects_3d") if semantic_scene else []) or [],
+        "reconstruction": recon_meta or metadata.get("reconstruction") or mission.data.get("reconstruction") or {},
+        "published_from_local": True,
+    }
+    mission.update(updates, failure_stage="db_update")
+
+    database_engine = get_configured_engine()
+    if database_engine is not None and check_database(database_engine):
+        with session_scope(database_engine) as session:
+            repo = MissionRepository(session)
+            if video_meta:
+                repo.record_video(mission_id, video_meta)
+            det_list = detections.get("detections", []) if isinstance(detections, dict) else (detections if isinstance(detections, list) else [])
+            trk_list = updates["tracks"] if isinstance(updates["tracks"], list) else []
+            if det_list or trk_list:
+                repo.replace_detection_results(mission_id, det_list, trk_list)
+
+    _missions_list_cache["timestamp"] = 0.0
+    _missions_list_cache["data"] = []
+    return {"success": True, "mission_id": mission_id, "status": "complete", "assets": assets}
+
+
 @app.post("/api/v1/missions/{mission_id}/upload/abort")
 @app.post("/api/missions/{mission_id}/upload/abort")
 async def abort_presigned_upload(
@@ -7263,6 +7394,17 @@ async def get_mission_mesh(mission_id: str):
     m_id = mission.mission_id
     mesh_path = get_reconstruction_mesh_path(m_id)
     if not mesh_path or not mesh_path.exists():
+        storage = get_storage(DATA_DIR / "objects")
+        if not hasattr(storage, "_path"):
+            mesh_key = (mission.data.get("assets") or {}).get("mesh_key")
+            for cand_key in [
+                mesh_key,
+                f"missions/{m_id}/reconstruction/model/dense_mesh.glb",
+                f"missions/{m_id}/reconstruction/model/mesh.glb",
+            ]:
+                if cand_key and storage.exists(cand_key):
+                    from fastapi.responses import RedirectResponse
+                    return RedirectResponse(url=storage.signed_url(cand_key), status_code=307)
         return get_artifact_status_response(mission, "mesh")
 
     with open(mesh_path, "rb") as f:
