@@ -17,7 +17,7 @@ test("light mode uploaded mission maps to UPLOADED_AWAITING_COMPUTE with stages 
   assert.equal(res.stages[0].status, "done");
   for (let i = 1; i < 8; i += 1) {
     assert.equal(res.stages[i].status, "skipped_light_mode");
-    assert.equal(res.stages[i].label, "Needs local compute");
+    assert.equal(res.stages[i].statusLabel, "Needs local compute");
   }
 });
 

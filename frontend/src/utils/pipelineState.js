@@ -12,15 +12,15 @@ export const CANONICAL_STAGES = [
 export function getStageUiMeta(status) {
   switch (status) {
     case "done":
-      return { icon: "✓", label: "Done", tone: "completed" };
+      return { icon: "✓", statusLabel: "Done", tone: "completed" };
     case "running":
-      return { icon: "⟳", label: "Running", tone: "in_progress" };
+      return { icon: "⟳", statusLabel: "Running", tone: "in_progress" };
     case "failed":
-      return { icon: "✗", label: "Failed", tone: "failed" };
+      return { icon: "✗", statusLabel: "Failed", tone: "failed" };
     case "skipped_light_mode":
-      return { icon: "⏸", label: "Needs local compute", tone: "skipped_light_mode" };
+      return { icon: "⏸", statusLabel: "Needs local compute", tone: "skipped_light_mode" };
     default:
-      return { icon: "○", label: "Pending", tone: "not_run" };
+      return { icon: "○", statusLabel: "Pending", tone: "not_run" };
   }
 }
 
