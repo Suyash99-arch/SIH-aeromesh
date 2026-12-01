@@ -51,6 +51,12 @@ class ObjectStorage:
     def signed_url(self, key: str, expires_in: int = 3600) -> str:
         raise NotImplementedError
 
+    def delete_prefix(self, prefix: str) -> int:
+        raise NotImplementedError
+
+    def total_usage_bytes(self, prefix: str = "") -> int:
+        raise NotImplementedError
+
 
 class LocalObjectStorage(ObjectStorage):
     def __init__(self, root: Path):
@@ -137,6 +143,29 @@ class LocalObjectStorage(ObjectStorage):
         api_prefix = os.getenv("API_PREFIX", "/api/v1").rstrip("/")
         return f"{api_prefix}/storage/{quote(key, safe='/')}"
 
+    def delete_prefix(self, prefix: str) -> int:
+        import shutil
+        normalized = str(prefix).replace("\\", "/").strip("/")
+        if not normalized:
+            return 0
+        target = self._path(normalized)
+        count = 0
+        if target.is_dir():
+            count = sum(1 for p in target.rglob("*") if p.is_file())
+            shutil.rmtree(target, ignore_errors=True)
+        elif target.is_file():
+            target.unlink(missing_ok=True)
+            count = 1
+        return count
+
+    def total_usage_bytes(self, prefix: str = "") -> int:
+        base = self._path(prefix.strip("/")) if prefix.strip("/") else self.root
+        if not base.exists():
+            return 0
+        if base.is_file():
+            return base.stat().st_size
+        return sum(p.stat().st_size for p in base.rglob("*") if p.is_file())
+
 
 class S3ObjectStorage(ObjectStorage):
     """
@@ -151,11 +180,13 @@ class S3ObjectStorage(ObjectStorage):
         region: Optional[str] = None,
         access_key: Optional[str] = None,
         secret_key: Optional[str] = None,
+        public_base_url: Optional[str] = None,
     ):
         import boto3
         from botocore.config import Config
 
         self.bucket = bucket
+        self.public_base_url = (public_base_url or "").strip() or None
         cfg = Config(
             signature_version="s3v4",
             retries={"max_attempts": 3, "mode": "standard"},
@@ -240,32 +271,145 @@ class S3ObjectStorage(ObjectStorage):
             yield chunk
 
     def signed_url(self, key: str, expires_in: int = 3600) -> str:
+        if self.public_base_url:
+            return f"{self.public_base_url.rstrip('/')}/{key.lstrip('/')}"
         return self.client.generate_presigned_url(
             "get_object",
             Params={"Bucket": self.bucket, "Key": key},
             ExpiresIn=expires_in,
         )
 
+    def presign_put_url(
+        self, key: str, content_type: str = "video/mp4", expires_in: int = 3600
+    ) -> str:
+        return self.client.generate_presigned_url(
+            "put_object",
+            Params={
+                "Bucket": self.bucket,
+                "Key": key,
+                "ContentType": content_type or "application/octet-stream",
+            },
+            ExpiresIn=expires_in,
+        )
+
+    def create_multipart_upload(
+        self, key: str, content_type: str = "video/mp4"
+    ) -> str:
+        resp = self.client.create_multipart_upload(
+            Bucket=self.bucket,
+            Key=key,
+            ContentType=content_type or "application/octet-stream",
+        )
+        return str(resp["UploadId"])
+
+    def presign_part_url(
+        self, key: str, upload_id: str, part_number: int, expires_in: int = 3600
+    ) -> str:
+        return self.client.generate_presigned_url(
+            "upload_part",
+            Params={
+                "Bucket": self.bucket,
+                "Key": key,
+                "UploadId": upload_id,
+                "PartNumber": int(part_number),
+            },
+            ExpiresIn=expires_in,
+        )
+
+    def complete_multipart_upload(
+        self, key: str, upload_id: str, parts: list[dict]
+    ) -> dict:
+        normalized_parts = sorted(
+            [
+                {
+                    "PartNumber": int(p.get("part_number") or p.get("PartNumber")),
+                    "ETag": str(p.get("etag") or p.get("ETag")),
+                }
+                for p in parts
+            ],
+            key=lambda item: item["PartNumber"],
+        )
+        resp = self.client.complete_multipart_upload(
+            Bucket=self.bucket,
+            Key=key,
+            UploadId=upload_id,
+            MultipartUpload={"Parts": normalized_parts},
+        )
+        return {"etag": str(resp.get("ETag", "")).strip('"')}
+
+    def abort_multipart_upload(self, key: str, upload_id: str) -> None:
+        self.client.abort_multipart_upload(
+            Bucket=self.bucket,
+            Key=key,
+            UploadId=upload_id,
+        )
+
+    def head_object(self, key: str) -> dict:
+        resp = self.client.head_object(Bucket=self.bucket, Key=key)
+        return {
+            "size_bytes": int(resp.get("ContentLength", 0)),
+            "content_type": str(resp.get("ContentType", "application/octet-stream")),
+            "etag": str(resp.get("ETag", "")).strip('"'),
+        }
+
+    def delete_prefix(self, prefix: str) -> int:
+        deleted = 0
+        paginator = self.client.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
+            contents = page.get("Contents") or []
+            if not contents:
+                continue
+            objects = [{"Key": obj["Key"]} for obj in contents]
+            self.client.delete_objects(
+                Bucket=self.bucket,
+                Delete={"Objects": objects, "Quiet": True},
+            )
+            deleted += len(objects)
+        return deleted
+
+    def total_usage_bytes(self, prefix: str = "") -> int:
+        total = 0
+        paginator = self.client.get_paginator("list_objects_v2")
+        kwargs = {"Bucket": self.bucket}
+        if prefix:
+            kwargs["Prefix"] = prefix
+        for page in paginator.paginate(**kwargs):
+            for obj in page.get("Contents") or []:
+                total += int(obj.get("Size", 0))
+        return total
+
 
 def get_storage(root: Optional[Path] = None) -> ObjectStorage:
     """
     Factory to resolve ObjectStorage based on environment settings.
-    Selects S3-compatible (AWS / Cloudflare R2 / MinIO) or Local Disk.
+    Selects S3-compatible (Cloudflare R2 / Backblaze B2 / AWS S3 / MinIO) or Local Disk.
     """
     storage_type = os.getenv("STORAGE_BACKEND", "").lower().strip()
     bucket = os.getenv("S3_BUCKET", "").strip()
 
-    if storage_type == "s3" or bucket:
+    if storage_type != "local" and (storage_type == "s3" or (not storage_type and bucket)):
+        if not bucket:
+            raise RuntimeError("STORAGE_BACKEND=s3 requires S3_BUCKET to be configured")
         endpoint_url = os.getenv("S3_ENDPOINT_URL", "").strip() or None
-        region = os.getenv("S3_REGION", "us-east-1").strip()
-        access_key = os.getenv("AWS_ACCESS_KEY_ID", "").strip() or None
-        secret_key = os.getenv("AWS_SECRET_ACCESS_KEY", "").strip() or None
+        region = (os.getenv("S3_REGION", "auto").strip() or "auto")
+        access_key = (
+            os.getenv("S3_ACCESS_KEY_ID", "").strip()
+            or os.getenv("AWS_ACCESS_KEY_ID", "").strip()
+            or None
+        )
+        secret_key = (
+            os.getenv("S3_SECRET_ACCESS_KEY", "").strip()
+            or os.getenv("AWS_SECRET_ACCESS_KEY", "").strip()
+            or None
+        )
+        public_base_url = os.getenv("S3_PUBLIC_BASE_URL", "").strip() or None
         return S3ObjectStorage(
             endpoint_url=endpoint_url,
             bucket=bucket,
             region=region,
             access_key=access_key,
             secret_key=secret_key,
+            public_base_url=public_base_url,
         )
 
     configured_root = os.getenv("OBJECT_STORAGE_ROOT", "").strip()

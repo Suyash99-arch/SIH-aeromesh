@@ -717,6 +717,183 @@ export async function uploadVideo(missionId, file) {
   }
 }
 
+function putBlobWithProgress(url, blob, contentType, onProgress, signal) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url, true);
+    if (contentType) {
+      xhr.setRequestHeader("Content-Type", contentType);
+    }
+    const onAbort = () => xhr.abort();
+    if (signal) {
+      if (signal.aborted) {
+        reject(new Error("Upload cancelled by user"));
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(event.loaded, event.total);
+      }
+    };
+    xhr.onload = () => {
+      if (signal) signal.removeEventListener("abort", onAbort);
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const etag = xhr.getResponseHeader("ETag") || xhr.getResponseHeader("etag") || "";
+        resolve({ etag: etag.replace(/^"+|"+$/g, "") });
+      } else {
+        reject(new Error(`Direct object upload failed with HTTP ${xhr.status}`));
+      }
+    };
+    xhr.onerror = () => {
+      if (signal) signal.removeEventListener("abort", onAbort);
+      reject(new Error("Direct object upload network error (check bucket CORS configuration)"));
+    };
+    xhr.onabort = () => {
+      if (signal) signal.removeEventListener("abort", onAbort);
+      reject(new Error("Upload cancelled by user"));
+    };
+    xhr.send(blob);
+  });
+}
+
+async function tryDirectPresignedUpload(missionId, file, uploadBase, onProgress, signal) {
+  const presignUrl = joinApiUrl(uploadBase, `/missions/${missionId}/upload/presign`);
+  let presignRes;
+  try {
+    presignRes = await apiFetch(presignUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify({
+        filename: file.name,
+        size_bytes: file.size,
+        content_type: file.type || "video/mp4",
+      }),
+      signal,
+    });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return null;
+  }
+
+  if (presignRes.status === 413 || presignRes.status === 507 || presignRes.status === 400 || presignRes.status === 403 || presignRes.status === 503) {
+    const errPayload = await presignRes.json().catch(() => ({}));
+    throw new Error(formatApiError(errPayload) || `Upload rejected (HTTP ${presignRes.status})`);
+  }
+  if (!presignRes.ok) return null;
+
+  const presign = await presignRes.json().catch(() => null);
+  if (!presign || presign.mode === "chunked") return null;
+
+  const startTime = Date.now();
+  const emitProgress = (uploadedBytes, chunkIndex, totalChunks, retryStatus = "") => {
+    const elapsed = Math.max((Date.now() - startTime) / 1000, 0.001);
+    if (onProgress) {
+      onProgress({
+        progress: Math.min(100, Math.round((uploadedBytes / file.size) * 100)),
+        uploadedBytes,
+        totalBytes: file.size,
+        speedMBps: ((uploadedBytes / (1024 * 1024)) / elapsed).toFixed(2),
+        chunkIndex,
+        totalChunks,
+        retryStatus,
+      });
+    }
+  };
+
+  if (presign.mode === "single_put") {
+    await putBlobWithProgress(
+      presign.upload_url,
+      file,
+      presign.content_type || file.type || "video/mp4",
+      (loaded) => emitProgress(loaded, 1, 1),
+      signal,
+    );
+    const completeRes = await apiFetch(joinApiUrl(uploadBase, `/missions/${missionId}/upload/complete`), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+      body: JSON.stringify({
+        storage_key: presign.storage_key,
+        filename: file.name,
+        content_type: presign.content_type || file.type || "video/mp4",
+      }),
+      signal,
+    });
+    const completeData = await parseResponse(completeRes);
+    missionCache.delete(missionId);
+    await getMission(missionId);
+    return { ...completeData, status: "upload_complete" };
+  }
+
+  if (presign.mode === "multipart") {
+    const parts = presign.parts || [];
+    const partSize = Number(presign.part_size || 16 * 1024 * 1024);
+    const completedParts = [];
+    let uploadedBase = 0;
+
+    try {
+      for (let idx = 0; idx < parts.length; idx += 1) {
+        const part = parts[idx];
+        const start = (part.part_number - 1) * partSize;
+        const end = Math.min(file.size, start + partSize);
+        const slice = file.slice(start, end);
+
+        let partResult = null;
+        for (let retry = 0; retry < 3; retry += 1) {
+          try {
+            partResult = await putBlobWithProgress(
+              part.upload_url,
+              slice,
+              null,
+              (loaded) => emitProgress(uploadedBase + loaded, idx + 1, parts.length, retry > 0 ? `Retrying part ${idx + 1}...` : ""),
+              signal,
+            );
+            break;
+          } catch (err) {
+            if (signal?.aborted || retry === 2) throw err;
+            await wait(1000 * (2 ** retry));
+          }
+        }
+        uploadedBase += end - start;
+        completedParts.push({ part_number: part.part_number, etag: partResult.etag });
+        emitProgress(uploadedBase, idx + 1, parts.length);
+      }
+
+      const completeRes = await apiFetch(joinApiUrl(uploadBase, `/missions/${missionId}/upload/complete`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({
+          storage_key: presign.storage_key,
+          upload_id: presign.upload_id,
+          parts: completedParts,
+          filename: file.name,
+          content_type: presign.content_type || file.type || "video/mp4",
+        }),
+        signal,
+      });
+      const completeData = await parseResponse(completeRes);
+      missionCache.delete(missionId);
+      await getMission(missionId);
+      return { ...completeData, status: "upload_complete" };
+    } catch (err) {
+      await apiFetch(joinApiUrl(uploadBase, `/missions/${missionId}/upload/abort`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({
+          storage_key: presign.storage_key,
+          upload_id: presign.upload_id,
+        }),
+      }).catch(() => {});
+      throw err;
+    }
+  }
+  return null;
+}
+
 export async function uploadVideoChunk(missionId, file, onProgress, signal, options = {}) {
   missionId = normalizeMissionId(missionId);
   if (!file.size) throw new Error("The selected video file is empty.");
@@ -724,6 +901,8 @@ export async function uploadVideoChunk(missionId, file, onProgress, signal, opti
   const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
   const uploadId = options.uploadId || `upl_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
   const uploadBase = getUploadBase();
+  const directResult = await tryDirectPresignedUpload(missionId, file, uploadBase, onProgress, signal);
+  if (directResult) return directResult;
   const startTime = Date.now();
   const receivedResponse = await apiFetch(
     joinApiUrl(uploadBase, `/missions/${missionId}/upload-status?upload_id=${encodeURIComponent(uploadId)}&total_chunks=${totalChunks}`),
