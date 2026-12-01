@@ -216,7 +216,12 @@ def test_s3_presign_complete_abort_quota_and_delete_prefix(tmp_path, monkeypatch
         assert comp.status_code == 200, comp.text
         assert comp.json()["status"] == "upload_complete"
 
-        # 4. Storage quota endpoint reflects real stored size
+        # 4. Video proxy redirects (307) to S3 presigned URL instead of 404/local read
+        vp = client.get(f"/api/v1/missions/{mid}/video/proxy", headers=hdr, follow_redirects=False)
+        assert vp.status_code == 307
+        assert "s3.example.test" in vp.headers["location"]
+
+        # 5. Storage quota endpoint reflects real stored size
         st = client.get("/api/v1/storage", headers=hdr).json()
         assert st["budget_mb"] == 30
         assert st["used_mb"] >= 5.0
