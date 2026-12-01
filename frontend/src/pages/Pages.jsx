@@ -3,6 +3,8 @@ import { motion, useReducedMotion } from "framer-motion";
 import Icon from "../components/ui/Icon";
 import { Button, CountUp, Panel, Progress, Status } from "../components/ui/UI";
 import { missions, pipelineStages } from "../data/missions";
+import { deriveMissionPipelineState } from "../utils/pipelineState";
+import AwaitingComputeBanner from "../components/AwaitingComputeBanner";
 import VideoPlayer from "../components/reconstruction/VideoPlayer";
 import MissionAnalysisWorkspace from "../components/analysis/MissionAnalysisWorkspace";
 import { useUI } from "../context/UIContext";
@@ -187,27 +189,44 @@ function getMissionStageStatuses(mission) {
   });
 }
 
-function StagePipeline({ navigate, mission }) {
-  const statuses = getMissionStageStatuses(mission);
+function StagePipeline({ navigate, mission, healthConfig }) {
+  const pipelineState = deriveMissionPipelineState(mission, healthConfig);
+  const pages = ["drone", "drone", "analytics", "analytics", "reconstruction", "map", "analytics", "reports"];
   return (
     <div className="command-pipeline" aria-label="Mission stage progression">
-      {pipelineStages.map(([label, page], i) => {
-        const stageIndex = i + 1;
-        const stageStatus = statuses[i];
+      {pipelineState.stages.map((st, i) => {
+        const targetPage = pages[i] || "overview";
         return (
           <button
-            key={label}
-            onClick={() => navigate(page)}
-            className={`stage-btn ${stageStatus}`}
+            key={st.id}
+            onClick={() => navigate(targetPage)}
+            className={`stage-btn ${st.tone}`}
             style={{
               position: "relative",
-              border: stageStatus === "in_progress" ? "1px solid #38bdf8" : stageStatus === "failed" ? "1px solid #ef4444" : undefined,
-              background: stageStatus === "in_progress" ? "rgba(14, 165, 233, 0.15)" : stageStatus === "failed" ? "rgba(239, 68, 68, 0.15)" : undefined,
-              color: stageStatus === "failed" ? "#f87171" : undefined,
+              border:
+                st.status === "running"
+                  ? "1px solid #38bdf8"
+                  : st.status === "failed"
+                  ? "1px solid #ef4444"
+                  : st.status === "skipped_light_mode"
+                  ? "1px dashed rgba(148, 163, 184, 0.45)"
+                  : undefined,
+              background:
+                st.status === "running"
+                  ? "rgba(14, 165, 233, 0.15)"
+                  : st.status === "failed"
+                  ? "rgba(239, 68, 68, 0.15)"
+                  : undefined,
+              color: st.status === "failed" ? "#f87171" : undefined,
             }}
           >
-            <b>{stageStatus === "completed" ? "✓" : stageStatus === "failed" ? "✗" : String(stageIndex).padStart(2, "0")}</b>
-            <span>{label}</span>
+            <b>{st.icon}</b>
+            <span>{st.label}</span>
+            {st.status === "skipped_light_mode" && (
+              <small style={{ fontSize: "10px", opacity: 0.85, marginLeft: "4px" }}>
+                Needs local compute
+              </small>
+            )}
             <Icon name="ArrowRight" size={12} />
           </button>
         );
@@ -287,8 +306,9 @@ export function OverviewPage({ mission, navigate, notice, updateMission }) {
   const isMissionFailed = ["failed", "reconstruction_failed"].includes(String(safeMission.status || "").toLowerCase()) && Boolean(failureMessage);
   const lightweightMode = healthConfig?.pipeline_mode === "light" || healthConfig?.reconstruction_engine === "disabled";
   const notRunReconstruction = lightweightMode || String(safeMission.status || "").toUpperCase() === "NOT_RUN";
-  const completedStageCount = getMissionStageStatuses(safeMission).filter((status) => status === "completed").length;
-  const stageProgress = Math.round(completedStageCount / pipelineStages.length * 100);
+  const pipelineState = deriveMissionPipelineState(safeMission, healthConfig);
+  const completedStageCount = pipelineState.completedCount;
+  const stageProgress = pipelineState.percent;
 
   return (
     <div className="executive-overview">
@@ -308,8 +328,10 @@ export function OverviewPage({ mission, navigate, notice, updateMission }) {
           >
             {isRerunningDet ? t("missionCommand.rerunning") : t("missionCommand.rerunDetection")}
           </Button>
-          <Status tone={isMissionFailed ? "critical" : isProcessing ? "info" : "success"}>
-            {getStageStatusLabel(safeMission.status || "READY", t).toUpperCase()}
+          <Status tone={pipelineState.isFailed ? "critical" : pipelineState.isRunning || pipelineState.isQueued ? "info" : pipelineState.isLightAwaitingCompute ? "warning" : "success"}>
+            {pipelineState.isLightAwaitingCompute
+              ? "AWAITING LOCAL COMPUTE"
+              : getStageStatusLabel(safeMission.status || pipelineState.state || "READY", t).toUpperCase()}
           </Status>
         </div>
       </Header>
@@ -517,12 +539,56 @@ export function OverviewPage({ mission, navigate, notice, updateMission }) {
       <Panel className="pipeline-panel">
         <span className="eyebrow">MISSION PROGRESSION</span>
         <h3>Video → quality → trajectory → reconstruction → intelligence</h3>
-        <StagePipeline navigate={navigate} mission={safeMission} />
-        <div className="progress-head">
-          <span>Mission processing</span>
-          <b>{t("missionCommand.stageProgress", { completed: completedStageCount, total: pipelineStages.length })}</b>
-        </div>
-        <Progress value={stageProgress} />
+        <StagePipeline navigate={navigate} mission={safeMission} healthConfig={healthConfig} />
+        {pipelineState.isLightAwaitingCompute ? (
+          <AwaitingComputeBanner mission={safeMission} />
+        ) : pipelineState.isFailed ? (
+          <div
+            role="alert"
+            style={{
+              marginTop: "12px",
+              padding: "12px 14px",
+              borderRadius: "8px",
+              border: "1px solid rgba(239, 68, 68, 0.4)",
+              background: "rgba(239, 68, 68, 0.08)",
+              fontSize: "12px",
+            }}
+          >
+            <strong style={{ color: "#f87171" }}>
+              Pipeline Failed{pipelineState.failedStage ? ` at stage: ${pipelineState.failedStage}` : ""}
+            </strong>
+            <div style={{ color: "var(--text-secondary)", marginTop: "4px" }}>
+              {pipelineState.errorSummary || failureMessage || "Processing failed."}
+              {pipelineState.requestId ? ` (request_id: ${pipelineState.requestId})` : ""}
+            </div>
+            <div style={{ display: "flex", gap: "8px", marginTop: "10px" }}>
+              <Button variant="primary" onClick={() => navigate("pipeline")} style={{ fontSize: "12px", padding: "6px 12px" }}>
+                Retry Full Pipeline
+              </Button>
+              <Button variant="secondary" onClick={handleRerunDetection} disabled={isRerunningDet} style={{ fontSize: "12px", padding: "6px 12px" }}>
+                Re-run detection only
+              </Button>
+            </div>
+          </div>
+        ) : pipelineState.isRunning || pipelineState.isQueued ? (
+          <>
+            <div className="progress-head">
+              <span>
+                {pipelineState.isQueued
+                  ? "Queued for processing"
+                  : `Running stage: ${pipelineState.currentStage || "video"}`}
+                {pipelineState.startedAt ? ` (started ${new Date(pipelineState.startedAt).toLocaleTimeString()})` : ""}
+              </span>
+              <b>{stageProgress}% ({completedStageCount} of {pipelineState.totalCount} steps)</b>
+            </div>
+            <Progress value={stageProgress} />
+          </>
+        ) : (
+          <div className="progress-head" style={{ marginTop: "10px" }}>
+            <span>{pipelineState.isCompleted ? "Pipeline completed" : "Mission ready"}</span>
+            <b>{t("missionCommand.stageProgress", { completed: completedStageCount, total: pipelineStages.length })}</b>
+          </div>
+        )}
       </Panel>
 
       {/* Operational Recommendations & Findings Dispatch */}
