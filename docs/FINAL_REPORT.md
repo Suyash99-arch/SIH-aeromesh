@@ -2,8 +2,8 @@
 
 **Production:**
 * Frontend (Vercel): `https://sih-aeromesh-blond.vercel.app`
-* Backend API (Render, SQLite + `DEMO_SEED=true`, light mode): `https://sih-aeromesh.onrender.com`
-* Final `main` commit verified on Render: `cfcbdb1f` (`db: "ok"`, `demo_missions: 3`, `pipeline_enabled: false`)
+* Backend API (Render, Neon Postgres + Backblaze B2 `STORAGE_BACKEND=s3`, `DEMO_SEED=true`, light mode): `https://sih-aeromesh.onrender.com`
+* Final `main` commit verified on Render: `6100f364` (`db: "ok"`, `db_dialect: "postgres"`, `storage: "s3"`, `storage_persistence: "durable"`, `demo_missions: 3`, `/ping` `{"ok": true, "status": "alive"}`)
 
 ---
 
@@ -18,7 +18,12 @@
 | **Phase 4: Frame Functions** | `phase4-frames` (`7763cd1e`) | **PASS** | Fixed aspect-preserving thumbnail scaling in `extract_frames_with_quality()`, centralized motion thresholds, and upgraded `VideoPlayer.jsx` with `requestVideoFrameCallback` (`timeupdate` fallback) + `ArrowLeft`/`ArrowRight` single-frame stepping (`0.005s` seek threshold). |
 | **Phase 5: App Polish** | `phase5-polish` (`cfcbdb1f`) | **PASS** | Fixed light-mode `VIEW FILTERS` & `OBJECTS` contrast (`analysis.css`), Topbar duplicate `"Operator Sign In"` clipping (`Topbar.jsx`), stale `"COLMAP incremental SfM..."` error when `!mission` (`ReconstructionViewer.jsx`), and generic duplicate-video annotation (`_annotate_duplicate_source_videos`). |
 | **Phase 6: Re-process & Cold-Start** | `main` (`cfcbdb1f`) | **PASS** | Cold-start SQLite + `DEMO_SEED=true` + empty `AEROMESH_DATA_DIR` passed all endpoint checks (`200`/`206`) with **113.3 MB** idle RSS (< 512 MB). `backend/demo_seed` total = **25.67 MB** (< 60 MB). |
-| **Phase 7 & Final Verify: E2E & Prod** | `final-verify` | **PASS** | Fixed `ProcessingProgressPage.jsx` lightweight header/video metadata, `App.jsx` logout/mission-sync race, and `live.spec.js` `innerText`/cleanup bugs. Full `e2e/live.spec.js` passed **5/5** locally (`1.3m`) after failing 2/5 on pre-fix prod. Verified all 3 demo missions in headed Chrome on prod. |
+| **Phase 7 & Final Verify: E2E & Prod** | `final-verify` (`f2ce2a61`) | **PASS** | Fixed `ProcessingProgressPage.jsx` lightweight header/video metadata, `App.jsx` logout/mission-sync race, and `live.spec.js` `innerText`/cleanup bugs. Full `e2e/live.spec.js` passed **5/5** locally (`1.3m`) after failing 2/5 on pre-fix prod. Verified all 3 demo missions in headed Chrome on prod. |
+| **Phase A: Persistence & OOM Audit** | `main` (`182f9567`) | **PASS** | Audited all 15 ORM tables, `DATA_DIR` writes, `SECRET_KEY` prod guard, `STORAGE_BUDGET_MB=300` quota, and `/health` polling. Measured local 200 MB chunked upload RSS (`109.4 -> 110.5 -> 183.0 MB` even before full H.264 decode). |
+| **Phase B: Persistent Backends** | `phase-b-persistent-backends` (`f9fe3789`) | **PASS** | Added S3 presigned `PUT`/multipart/complete/abort, `delete_prefix`, `total_usage_bytes`, unreachable-DB `503` guard (`db: "unreachable"`), `MAX_UPLOAD_MB=500`, `STORAGE_QUOTA_PER_USER_MB=3072`, `BUCKET_SOFT_LIMIT_MB=9000`, streaming downloads, and `docs/PERSISTENCE_SETUP.md`. |
+| **Phase C: Production Persistence Verify** | `fix-video-proxy-s3` -> `6100f364` | **PASS** | Verified on Vercel + Neon + Backblaze B2: register/logout/login, **200 MB direct-to-B2 multipart upload in `107.31s`** (`40/40` parts `200 OK`), refresh persistence (`sizeMb: 200`), Render restart persistence (`pre_restart_login_ok: true`), B2 `206` playback (**time to first frame `4.82s`**, `0` console errors), and `DELETE` cleanup (`404` after delete, `usedMbAfterDelete: 77.57`). |
+| **Phase D: Speed & Resilience** | `phase-d-speed-resilience` (`448a934b`) | **PASS** | Added Neon DB pooling (`pool_size=5, pool_recycle=300`), `GZipMiddleware`, `ETag`/`304` on `/missions` & `/missions/{id}`, `/api/v1/ping` keep-alive, and frontend shared `>=15s` health poll + tab-hidden pause + jitter/`Retry-After` + HTML error scrubbing. |
+| **Phase E: Publish to Cloud** | `phase-e-publish-cloud` (`6100f364`) | **PASS** | Added `POST /publish/presign`, `POST /publish/bundle`, S3 mesh `307` redirect, and `scripts/publish_mission_to_cloud.py` (reusing `export_demo_seed.py` 720p `+faststart` & GLB `<6 MB`). Tested end-to-end with synthetic mission (`test_publish_bundle.py`). |
 
 ---
 
@@ -57,9 +62,8 @@
 ## Items Marked "Unvalidated" & Remaining Limits
 * **Unvalidated:** `aeromesh_yolo.pt` precision/recall on non-demo *real* aerial clips (synthetic Set B clips validated tracking, sky-context filtering, and appearance re-ID, but no external real aerial clips were downloaded).
 * **Remaining Limits:**
-  1. Full 3D SfM + YOLO pipeline runs **locally on CPU only** (Intel UHD, no CUDA); Render runs in lightweight API mode (`PIPELINE_ENABLED=false`).
+  1. Full 3D SfM + YOLO pipeline runs **locally on CPU only** (Intel UHD, no CUDA); Render runs in lightweight API mode (`PIPELINE_ENABLED=false`). Use `scripts/publish_mission_to_cloud.py` to publish locally-processed 3D missions to production.
   2. Monocular SfM reconstruction produces **relative scale** (`LOCAL_ARBITRARY`) unless GPS/GCP calibration is supplied.
-  3. Render uses **ephemeral local disk + SQLite** re-seeded on cold start from `backend/demo_seed/` (`25.67 MB`).
-* **Manual Actions Needed:**
-  1. Check GitHub Actions tab for the latest `main` commit (`cfcbdb1f`) to confirm all 4 CI jobs are green (unauthenticated GitHub API hit `403` rate-limit during polling).
-  2. Optional: provide 3–5 external real aerial clips if you want held-out YOLO weight validation before re-exporting detection manifests.
+  3. Render free tier sleeps after inactivity (cold starts); Neon free tier (0.5 GB) and Backblaze B2 free tier (10 GB, lifecycle set to keep only the last version) should be monitored via `BUCKET_SOFT_LIMIT_MB=9000`.
+  4. Docker was unavailable on the local Windows host, so Postgres migrations were verified live on Neon (`db: "ok"`, `db_dialect: "postgres"`) and locally on SQLite (`18 passed` across `test_publish_bundle.py`, `test_persistent_backends.py`, `test_demo_seed_and_db.py`, `test_database.py`; `20/20` in `npm run test:url`).
+* **Rollback Reference:** If any future deploy turns unhealthy, use **Render Deploys -> Rollback** and **Vercel Instant Rollback** to the last verified good commit: `6100f364`.
