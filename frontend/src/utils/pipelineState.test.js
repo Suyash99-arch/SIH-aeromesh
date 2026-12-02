@@ -92,3 +92,52 @@ test("completed mission exposes COMPLETED state and 100%", () => {
   assert.equal(res.percent, 100);
   assert.equal(res.completedCount, 8);
 });
+
+test("awaiting compute exposes workerOnline=false and offline prompt message", () => {
+  const mission = {
+    id: "m-wait-1",
+    pipeline: {
+      state: "UPLOADED_AWAITING_COMPUTE",
+      worker_online: false,
+      worker_status_message: "Waiting for the local worker (is your laptop on?)",
+      stages: [
+        { id: "video", label: "01 Video", status: "done" },
+        { id: "quality", label: "02 Quality", status: "skipped_light_mode" },
+        { id: "detection", label: "03 AI detection", status: "skipped_light_mode" },
+        { id: "trajectory", label: "04 Trajectory", status: "skipped_light_mode" },
+        { id: "reconstruction", label: "05 3D model", status: "skipped_light_mode" },
+        { id: "measurements", label: "06 Measurements", status: "skipped_light_mode" },
+        { id: "intelligence", label: "07 Intelligence", status: "skipped_light_mode" },
+        { id: "report", label: "08 Report", status: "skipped_light_mode" },
+      ],
+    },
+  };
+  const res = deriveMissionPipelineState(mission, { pipeline_mode: "light" });
+  assert.equal(res.workerOnline, false);
+  assert.equal(res.workerStatusMessage, "Waiting for the local worker (is your laptop on?)");
+});
+
+test("running worker job exposes worker hostname and device", () => {
+  const mission = {
+    id: "m-run-w",
+    pipeline: {
+      state: "RUNNING",
+      current_stage: "reconstruction",
+      percent: 62,
+      worker: { worker_id: "lap-1", hostname: "Suyash-Laptop", device: "YOLO/Depth=cuda, SfM=cpu" },
+      stages: [
+        { id: "video", label: "01 Video", status: "done" },
+        { id: "quality", label: "02 Quality", status: "done" },
+        { id: "detection", label: "03 AI detection", status: "done" },
+        { id: "trajectory", label: "04 Trajectory", status: "done" },
+        { id: "reconstruction", label: "05 3D model", status: "running" },
+        { id: "measurements", label: "06 Measurements", status: "pending" },
+        { id: "intelligence", label: "07 Intelligence", status: "pending" },
+        { id: "report", label: "08 Report", status: "pending" },
+      ],
+    },
+  };
+  const res = deriveMissionPipelineState(mission, { pipeline_mode: "light" });
+  assert.equal(res.worker.hostname, "Suyash-Laptop");
+  assert.equal(res.percent, 62);
+});

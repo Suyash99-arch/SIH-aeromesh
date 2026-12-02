@@ -98,6 +98,10 @@ def resolve_mission_status(
         return MissionStatus.PROCESSING, None, None, stage_breakdown
     if raw_status == "queued":
         return MissionStatus.QUEUED, None, None, stage_breakdown
+    if raw_status in ("failed", "reconstruction_failed"):
+        err_msg = mission_data.get("error") or mission_data.get("error_message") or "Processing failed"
+        f_stage = mission_data.get("failed_stage") or "pipeline"
+        return MissionStatus.FAILED, f_stage, err_msg, stage_breakdown
     if raw_status in ("interrupted",):
         err_msg = mission_data.get("error") or mission_data.get("error_message") or "Processing was interrupted by a server restart. Please retry."
         return MissionStatus.INTERRUPTED, "pipeline", err_msg, stage_breakdown
@@ -208,6 +212,7 @@ def build_mission_pipeline_state(
     reconstruction_data: dict[str, Any] | None = None,
     lightweight_mode: bool = False,
     request_id: str | None = None,
+    worker_online: bool | None = None,
 ) -> dict[str, Any]:
     """Build canonical mission.pipeline model: UPLOADED_AWAITING_COMPUTE, QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED."""
     job = job_data or {}
@@ -303,6 +308,14 @@ def build_mission_pipeline_state(
     else:
         percent = 0
 
+    worker_info = mission_data.get("worker") if isinstance(mission_data.get("worker"), dict) else None
+    worker_status_message = None
+    if state == "UPLOADED_AWAITING_COMPUTE" and worker_online is False:
+        worker_status_message = "Waiting for the local worker (is your laptop on?)"
+    elif state in ("QUEUED", "RUNNING") and worker_info:
+        w_label = worker_info.get("hostname") or worker_info.get("worker_id") or "local worker"
+        worker_status_message = f"Processing on {w_label}"
+
     return {
         "state": state,
         "current_stage": current_stage,
@@ -312,5 +325,8 @@ def build_mission_pipeline_state(
         "failed_stage": failed_stage if state == "FAILED" else None,
         "error_summary": err_msg if state == "FAILED" else None,
         "request_id": request_id or job.get("request_id") or proc.get("request_id"),
+        "worker": worker_info,
+        "worker_online": worker_online,
+        "worker_status_message": worker_status_message,
         "stages": stages,
     }

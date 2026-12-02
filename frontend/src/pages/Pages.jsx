@@ -576,7 +576,10 @@ export function OverviewPage({ mission, navigate, notice, updateMission }) {
               <span>
                 {pipelineState.isQueued
                   ? "Queued for processing"
-                  : `Running stage: ${pipelineState.currentStage || "video"}`}
+                  : `Running stage ${Math.min(pipelineState.totalCount, completedStageCount + 1)} of ${pipelineState.totalCount}: ${pipelineState.currentStage || "video"}`}
+                {pipelineState.worker
+                  ? ` on ${pipelineState.worker.hostname || pipelineState.worker.worker_id}`
+                  : ""}
                 {pipelineState.startedAt ? ` (started ${new Date(pipelineState.startedAt).toLocaleTimeString()})` : ""}
               </span>
               <b>{stageProgress}% ({completedStageCount} of {pipelineState.totalCount} steps)</b>

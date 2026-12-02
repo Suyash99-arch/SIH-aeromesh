@@ -1,0 +1,433 @@
+"""Pull-based local compute worker for AeroMesh (no inbound ports required).
+
+Polls production API for UPLOADED_AWAITING_COMPUTE missions, claims atomically with lease+heartbeat,
+downloads video via streaming GET, runs the full local pipeline (auto-selecting CUDA/CPU),
+and uploads the compressed 3D bundle back via presigned PUT + /worker/jobs/{id}/complete.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import mimetypes
+import os
+import socket
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+import httpx
+
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from backend.hardware import detect_compute_hardware
+
+logger = logging.getLogger("aeromesh.worker")
+
+
+def load_env_worker(env_path: Path | None = None) -> None:
+    """Load key=value pairs from .env.worker into os.environ without overwriting existing env vars."""
+    p = env_path or (Path(_REPO_ROOT) / ".env.worker")
+    if not p.is_file():
+        return
+    for raw_line in p.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k = k.strip()
+        v = v.strip().strip('"').strip("'")
+        if k and k not in os.environ:
+            os.environ[k] = v
+
+
+def _worker_headers(token: str) -> dict[str, str]:
+    return {"X-Worker-Token": token}
+
+
+def _stream_download(
+    client: httpx.Client,
+    url: str,
+    dest: Path,
+    *,
+    worker_token: str,
+    api_base: str,
+) -> int:
+    """Stream video from presigned S3 URL or relative worker endpoint without loading into RAM."""
+    headers: dict[str, str] = {}
+    full_url = url
+    if url.startswith("/"):
+        root = api_base.split("/api/")[0]
+        full_url = f"{root}{url}"
+        headers = _worker_headers(worker_token)
+
+    total = 0
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with client.stream("GET", full_url, headers=headers, timeout=120.0) as resp:
+        resp.raise_for_status()
+        with dest.open("wb") as fh:
+            for chunk in resp.iter_bytes(chunk_size=1024 * 1024):
+                fh.write(chunk)
+                total += len(chunk)
+    return total
+
+
+def _default_pipeline_runner(
+    *,
+    mission_id: str,
+    video_path: Path,
+    work_dir: Path,
+    hw: dict[str, Any],
+    progress_cb: Callable[[str, int, float], None],
+) -> dict[str, Any]:
+    """Run the full local AeroMesh pipeline in an isolated temporary AEROMESH_DATA_DIR."""
+    import importlib
+    from fastapi.testclient import TestClient
+
+    data_dir = work_dir / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    os.environ["AEROMESH_DATA_DIR"] = str(data_dir)
+    os.environ["DATABASE_URL"] = f"sqlite:///{(data_dir / 'worker.db').as_posix()}"
+    os.environ["DEMO_SEED"] = "false"
+    os.environ["PIPELINE_ENABLED"] = "true"
+    os.environ["PIPELINE_MODE"] = "full"
+    os.environ["COLMAP_NUM_THREADS"] = str(hw.get("safe_threads", 4))
+
+    import backend.database as db_mod
+    import backend.main as main_mod
+    db_mod._cached_engine = None
+    db_mod._cached_db_url = None
+    importlib.reload(main_mod)
+
+    t0 = time.perf_counter()
+    with TestClient(main_mod.app) as local_client:
+        guest = local_client.post("/api/v1/auth/guest").json()
+        hdr = {"Authorization": f"Bearer {guest['access_token']}"}
+        m_resp = local_client.post(f"/api/v1/missions?name=worker_{mission_id[:8]}", headers=hdr).json()
+        local_mid = (m_resp.get("mission") or m_resp)["id"]
+
+        with video_path.open("rb") as f:
+            up = local_client.post(
+                f"/api/v1/missions/{local_mid}/upload",
+                files={"file": (video_path.name, f, "video/mp4")},
+                headers=hdr,
+            )
+        up.raise_for_status()
+        progress_cb("quality", 10, time.perf_counter() - t0)
+
+        proc = local_client.post(f"/api/v1/missions/{local_mid}/process", headers=hdr)
+        proc.raise_for_status()
+
+        last_stage = ""
+        last_pct = -1
+        final_m: dict[str, Any] = {}
+        for _ in range(900):
+            d = local_client.get(f"/api/v1/missions/{local_mid}", headers=hdr).json()["mission"]
+            pipe = d.get("pipeline") or {}
+            st = str(pipe.get("state") or "").upper()
+            stage = str(pipe.get("current_stage") or (d.get("processing") or {}).get("step") or "processing")
+            pct = int(pipe.get("percent") or 0)
+            if stage != last_stage or pct != last_pct:
+                progress_cb(stage, pct, time.perf_counter() - t0)
+                last_stage = stage
+                last_pct = pct
+            if st in ("COMPLETED", "FAILED", "CANCELLED"):
+                final_m = d
+                break
+            time.sleep(2.0)
+
+        if (final_m.get("pipeline") or {}).get("state") == "FAILED":
+            err = (final_m.get("pipeline") or {}).get("error_summary") or "Local pipeline failed"
+            fstage = (final_m.get("pipeline") or {}).get("failed_stage") or "pipeline"
+            raise RuntimeError(f"[{fstage}] {err}")
+
+    if db_mod._cached_engine is not None:
+        db_mod._cached_engine.dispose()
+        db_mod._cached_engine = None
+
+    # Export bundle using export_demo_seed
+    from scripts.export_demo_seed import export_mission
+    staged_dir = work_dir / "staged"
+    staged_dir.mkdir(parents=True, exist_ok=True)
+    export_mission(local_mid, staged_dir, data_dir=data_dir)
+
+    stage_timings = {}
+    for s in ((final_m.get("pipeline") or {}).get("stages") or []):
+        if s.get("id"):
+            stage_timings[s["id"]] = s.get("duration_seconds")
+    return {
+        "staged_dir": staged_dir,
+        "stage_timings": stage_timings,
+        "local_mission": final_m,
+    }
+
+
+def _collect_upload_files(staged_dir: Path) -> list[dict[str, Any]]:
+    files: list[dict[str, Any]] = []
+    for path in sorted(staged_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(staged_dir).as_posix()
+        if rel in (
+            "mission.json",
+            "detections.json",
+            "entry_exit.json",
+            "semantic_scene.json",
+            "reconstruction/reconstruction_metadata.json",
+        ):
+            continue
+        ctype, _ = mimetypes.guess_type(path.name)
+        files.append({
+            "rel_path": rel,
+            "path": path,
+            "size_bytes": path.stat().st_size,
+            "content_type": ctype or "application/octet-stream",
+        })
+    return files
+
+
+def _read_json_if_exists(path: Path) -> Any:
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return None
+
+
+def process_one_job(
+    client: httpx.Client,
+    *,
+    api_url: str,
+    worker_token: str,
+    worker_id: str,
+    hostname: str,
+    hw: dict[str, Any],
+    max_size_mb: float,
+    pipeline_runner: Callable[..., dict[str, Any]] | None = None,
+    heartbeat_interval_s: float = 30.0,
+) -> bool:
+    """Poll once for a job, claim it, process it, and upload results. Returns True if a job was handled."""
+    api_base = api_url.rstrip("/")
+    headers = _worker_headers(worker_token)
+    resp = client.get(
+        f"{api_base}/worker/jobs/next",
+        params={
+            "worker_id": worker_id,
+            "hostname": hostname,
+            "device": hw["summary"],
+            "max_size_mb": max_size_mb,
+        },
+        headers=headers,
+        timeout=30.0,
+    )
+    resp.raise_for_status()
+    job = resp.json().get("job")
+    if not job:
+        return False
+
+    mission_id = job["mission_id"]
+    lease_token = job["lease_token"]
+    logger.info("Claimed mission %s (%s) on %s [%s]", mission_id, job.get("name"), hostname, hw["summary"])
+
+    stop_hb = threading.Event()
+
+    def _hb_loop() -> None:
+        while not stop_hb.wait(heartbeat_interval_s):
+            try:
+                client.post(
+                    f"{api_base}/worker/jobs/{mission_id}/heartbeat",
+                    json={"worker_id": worker_id, "lease_token": lease_token, "hostname": hostname, "device": hw["summary"]},
+                    headers=headers,
+                    timeout=15.0,
+                )
+            except Exception as hb_exc:
+                logger.warning("Heartbeat failed for %s: %s", mission_id, hb_exc)
+
+    hb_thread = threading.Thread(target=_hb_loop, daemon=True)
+    hb_thread.start()
+    t_start = time.perf_counter()
+
+    try:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            work_dir = Path(tmp)
+            vid_name = job.get("video_filename") or "video.mp4"
+            video_path = work_dir / vid_name
+            _stream_download(client, job["video_url"], video_path, worker_token=worker_token, api_base=api_base)
+
+            def _report_progress(stage: str, percent: int, elapsed: float) -> None:
+                try:
+                    client.post(
+                        f"{api_base}/worker/jobs/{mission_id}/progress",
+                        json={
+                            "worker_id": worker_id,
+                            "lease_token": lease_token,
+                            "hostname": hostname,
+                            "device": hw["summary"],
+                            "stage": stage,
+                            "percent": percent,
+                            "elapsed_sec": round(elapsed, 2),
+                        },
+                        headers=headers,
+                        timeout=15.0,
+                    )
+                except Exception as p_exc:
+                    logger.warning("Progress update error for %s: %s", mission_id, p_exc)
+
+            runner = pipeline_runner or _default_pipeline_runner
+            run_out = runner(
+                mission_id=mission_id,
+                video_path=video_path,
+                work_dir=work_dir,
+                hw=hw,
+                progress_cb=_report_progress,
+            )
+
+            staged_dir = Path(run_out["staged_dir"])
+            stage_timings = run_out.get("stage_timings") or {}
+            metadata = _read_json_if_exists(staged_dir / "mission.json") or {}
+            detections = _read_json_if_exists(staged_dir / "detections.json") or {}
+            entry_exit = _read_json_if_exists(staged_dir / "entry_exit.json")
+            semantic_scene = _read_json_if_exists(staged_dir / "semantic_scene.json")
+            recon_meta = _read_json_if_exists(staged_dir / "reconstruction" / "reconstruction_metadata.json")
+
+            upload_files = _collect_upload_files(staged_dir)
+            uploaded_assets: dict[str, Any] = {}
+            if upload_files:
+                presign_res = client.post(
+                    f"{api_base}/worker/jobs/{mission_id}/presign",
+                    json={
+                        "worker_id": worker_id,
+                        "lease_token": lease_token,
+                        "files": [
+                            {"rel_path": f["rel_path"], "size_bytes": f["size_bytes"], "content_type": f["content_type"]}
+                            for f in upload_files
+                        ],
+                    },
+                    headers=headers,
+                    timeout=30.0,
+                )
+                presign_res.raise_for_status()
+                uploads = presign_res.json().get("uploads") or {}
+                for f in upload_files:
+                    rel = f["rel_path"]
+                    info = uploads.get(rel)
+                    if info and info.get("upload_url"):
+                        put_res = client.put(
+                            info["upload_url"],
+                            content=f["path"].read_bytes(),
+                            headers={"Content-Type": f["content_type"]},
+                            timeout=120.0,
+                        )
+                        put_res.raise_for_status()
+                        skey = info["storage_key"]
+                        if rel.endswith(".glb"):
+                            uploaded_assets["mesh_key"] = skey
+                        elif rel.endswith("point_cloud.ply"):
+                            uploaded_assets["point_cloud_key"] = skey
+                        elif rel.endswith(".mp4"):
+                            uploaded_assets["video_key"] = skey
+                            uploaded_assets["video_size_bytes"] = f["size_bytes"]
+
+            comp_res = client.post(
+                f"{api_base}/worker/jobs/{mission_id}/complete",
+                json={
+                    "worker_id": worker_id,
+                    "lease_token": lease_token,
+                    "hostname": hostname,
+                    "device_info": hw,
+                    "stage_timings": stage_timings,
+                    "metadata": metadata,
+                    "detections": detections,
+                    "entry_exit": entry_exit,
+                    "semantic_scene": semantic_scene,
+                    "reconstruction_metadata": recon_meta,
+                    "uploaded_assets": uploaded_assets,
+                },
+                headers=headers,
+                timeout=30.0,
+            )
+            comp_res.raise_for_status()
+            logger.info("Completed mission %s in %.1fs", mission_id, time.perf_counter() - t_start)
+            return True
+    except Exception as exc:
+        logger.error("Worker failed on mission %s: %s", mission_id, exc)
+        err_str = str(exc)
+        failed_stage = "pipeline"
+        if err_str.startswith("[") and "]" in err_str:
+            failed_stage = err_str[1:err_str.index("]")]
+        try:
+            client.post(
+                f"{api_base}/worker/jobs/{mission_id}/fail",
+                json={
+                    "worker_id": worker_id,
+                    "lease_token": lease_token,
+                    "failed_stage": failed_stage,
+                    "error": err_str[:1000],
+                },
+                headers=headers,
+                timeout=15.0,
+            )
+        except Exception:
+            pass
+        return True
+    finally:
+        stop_hb.set()
+        hb_thread.join(timeout=2.0)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+    load_env_worker()
+
+    parser = argparse.ArgumentParser(description="AeroMesh pull-based local compute worker.")
+    parser.add_argument("--api-url", default=os.getenv("PROD_API_URL", "https://sih-aeromesh.onrender.com/api/v1"))
+    parser.add_argument("--worker-id", default=os.getenv("WORKER_ID", socket.gethostname()))
+    parser.add_argument("--max-video-mb", type=float, default=float(os.getenv("WORKER_MAX_VIDEO_MB", "500")))
+    parser.add_argument("--poll-seconds", type=float, default=float(os.getenv("WORKER_POLL_INTERVAL_S", "10")))
+    parser.add_argument("--once", action="store_true", help="Poll once and exit.")
+    args = parser.parse_args()
+
+    worker_token = os.getenv("WORKER_TOKEN", "").strip()
+    if not worker_token:
+        raise SystemExit("WORKER_TOKEN is not set. Set it in .env.worker or environment variables.")
+
+    hw = detect_compute_hardware()
+    hostname = socket.gethostname()
+    logger.info("Starting AeroMesh worker_id=%s host=%s hardware=[%s]", args.worker_id, hostname, hw["summary"])
+
+    failures = 0
+    with httpx.Client() as client:
+        while True:
+            try:
+                did_work = process_one_job(
+                    client,
+                    api_url=args.api_url,
+                    worker_token=worker_token,
+                    worker_id=args.worker_id,
+                    hostname=hostname,
+                    hw=hw,
+                    max_size_mb=args.max_video_mb,
+                )
+                failures = 0
+                if args.once:
+                    break
+                if not did_work:
+                    time.sleep(args.poll_seconds)
+            except KeyboardInterrupt:
+                logger.info("Worker stopped by user.")
+                break
+            except Exception as exc:
+                failures += 1
+                backoff = min(60.0, args.poll_seconds * (2 ** min(failures, 4)))
+                logger.warning("Worker poll error (retry in %.1fs): %s", backoff, exc)
+                if args.once:
+                    break
+                time.sleep(backoff)
+
+
+if __name__ == "__main__":
+    main()

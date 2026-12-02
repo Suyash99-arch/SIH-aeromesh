@@ -1,6 +1,8 @@
 export default function AwaitingComputeBanner({ mission }) {
   const missionId = mission?.id || mission?._id || "<mission-id>";
   const videoUrl = mission?.assets?.video || mission?.video?.url || "";
+  const workerOnline = mission?.pipeline?.workerOnline ?? mission?.pipeline?.worker_online ?? null;
+  const workerMsg = mission?.pipeline?.workerStatusMessage || mission?.pipeline?.worker_status_message || null;
   const publishCmd = `python scripts/publish_mission_to_cloud.py --mission-id ${missionId} --email <your-email>`;
 
   return (
@@ -20,11 +22,13 @@ export default function AwaitingComputeBanner({ mission }) {
       }}
     >
       <strong style={{ fontSize: "13px", color: "var(--text, #f8fafc)" }}>
-        Upload complete. This server cannot run 3D/detection. Process this video on the local compute profile, then publish it.
+        {workerOnline === false
+          ? (workerMsg || "Waiting for the local worker (is your laptop on?)")
+          : "Upload complete. Queued for your local worker (or process locally and publish)."}
       </strong>
       <div style={{ fontSize: "12px", color: "var(--text-secondary, #94a3b8)", lineHeight: 1.5 }}>
-        1. Upload or open this video in your local AeroMesh instance (full compute profile) and run processing.<br />
-        2. Publish the completed 3D bundle to production:
+        1. Start the local worker on your laptop (<code>npm run worker</code> or <code>scripts\start_worker.bat</code>) for automatic processing.<br />
+        2. Or publish a locally-completed bundle manually (prompts securely for password):
       </div>
       <code
         style={{
