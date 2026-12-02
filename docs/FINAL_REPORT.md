@@ -25,7 +25,8 @@
 | **Phase D: Speed & Resilience** | `phase-d-speed-resilience` (`448a934b`) | **PASS** | Added Neon DB pooling (`pool_size=5, pool_recycle=300`), `GZipMiddleware`, `ETag`/`304` on `/missions` & `/missions/{id}`, `/api/v1/ping` keep-alive, and frontend shared `>=15s` health poll + tab-hidden pause + jitter/`Retry-After` + HTML error scrubbing. |
 | **Phase E: Publish to Cloud** | `phase-e-publish-cloud` (`6100f364`) | **PASS** | Added `POST /publish/presign`, `POST /publish/bundle`, S3 mesh `307` redirect, and `scripts/publish_mission_to_cloud.py` (reusing `export_demo_seed.py` 720p `+faststart` & GLB `<6 MB`). Tested end-to-end with synthetic mission (`test_publish_bundle.py`). |
 | **Pipeline Status Model** | `fix-pipeline-status` (`074fae99`) | **PASS** | Added explicit backend `mission.pipeline` state model (`UPLOADED_AWAITING_COMPUTE`, `QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`), 8-stage stepper with `"Needs local compute"` in light mode, and local `FAILED` state verified in headed Chrome (`docs/audit/local_failed_state.png`). |
-| **pycolmap 3.11.1 Compat & Local SfM** | `fix-pycolmap` | **PASS** | Diagnosed `pycolmap 3.11.1` (`Sift*Options`, `local_ba_min_tri_angle`) vs legacy (`Feature*Options`); added `backend/pycolmap_compat.py`, pinned `pycolmap>=3.10,<4.0` in `requirements-local.txt`, fixed Tier 2 `database.db` cleanup & Tier 3 `sfm_res` typo, verified full local CPU pipeline (`real_flyover` + `synth_testsrc`), and published+verified a locally-processed mission on Vercel+Render (`docs/audit/prod_published_video.png`, `docs/audit/prod_published_3d.png`). |
+| **pycolmap 3.11.1 Compat & Local SfM** | `fix-pycolmap` (`8049f3b4`) | **PASS** | Diagnosed `pycolmap 3.11.1` (`Sift*Options`, `local_ba_min_tri_angle`) vs legacy (`Feature*Options`); added `backend/pycolmap_compat.py`, pinned `pycolmap>=3.10,<4.0` in `requirements-local.txt`, fixed Tier 2 `database.db` cleanup & Tier 3 `sfm_res` typo, verified full local CPU pipeline (`real_flyover` + `synth_testsrc`), and published+verified a locally-processed mission on Vercel+Render (`docs/audit/prod_published_video.png`, `docs/audit/prod_published_3d.png`). |
+| **SfM Registration & Honest Fallback** | `fix-sfm-registration` | **PASS** | Diagnosed why `flyover` registered `3/40` (`sequential` overlap=10 + `eval_stride=1` saturating `max_frames` in first ~1.2s); switched short sequences (`<= COLMAP_EXHAUSTIVE_MAX_FRAMES`) to `exhaustive` + added `coverage_stride` (`3/40 -> 30/30` cameras, `6,400` pts, `0.592px`, `175.02s`). Marked Tier 3/4 & `< SFM_MIN_REGISTRATION_RATIO` as `"Approximate / Proxy Geometry"` (`PARTIAL`, never `COMPLETE`). Updated `publish_mission_to_cloud.py` to use `getpass`. |
 
 ---
 
@@ -68,6 +69,22 @@
   * Local `FAILED` state verified in headed Chrome (`docs/audit/local_failed_state.png`): `Execution Failed: VIDEO`, `✗ 01 Video`, `OpenCV could not decode the uploaded video`, and `Retry Full Pipeline` button.
   * Published `real_flyover` via `scripts/publish_mission_to_cloud.py` to Render + B2 and verified on `https://sih-aeromesh-blond.vercel.app/` in headed Chrome (`docs/audit/prod_published_video.png`, `docs/audit/prod_published_3d.png`): `1280x720` video playback (`readyState=3`), `532x638` 3D canvas, `63` vehicles, `24` entry/exit points, `2,320` points, `0` page errors, followed by `DELETE` cleanup (`200`).
 * **Unit Tests (`pytest`):** `10 passed in 5.05s` across `test_pycolmap_compat.py`, `test_pipeline_status_model.py`, `test_persistent_backends.py`, and `test_publish_bundle.py`.
+
+### SfM Registration Diagnosis, Ablations & Before/After (`fix-sfm-registration`)
+* **3 Demo Seed Original Stats vs Re-runs (`aae53e06`):**
+  * `5b42657c` (`mission new`): `36/36` cams, `2,386` pts, `0.321px` reproj (`2,234` metadata / `129,705` Phase 1b GLB faces).
+  * `72452997` (`mission 02`): `36/36` cams, `3,091` pts, `0.337px` reproj (`399,913` metadata / `129,909` Phase 1b GLB faces).
+  * `aae53e06` (`mission flyover`): `40/40` cams, `3,457` pts, `0.541px` reproj (`399,896` metadata / `129,926` Phase 1b GLB faces).
+  * **Before (`main` pre-fix on `aae53e06`):** COLMAP registered `3/40` cams (`2,335` pts), Tier 2 failed, Tier 3 monocular fallback (`24/40`, `240,000` pts, `35,750` faces), `status=PARTIAL`, `stage_5=571.26s` (wall `588.17s`).
+  * **After (`fix-sfm-registration` on `aae53e06`, `RECON_MAX_FRAMES=30`):** COLMAP registered **`30/30` (100%)**, **`6,400` sparse points**, **`0.592px` mean reproj**, **`4,514` mesh faces**, `status=COMPLETE`, `stage_5=175.02s` (wall `194.80s`), verified in `docs/audit/after_sfm_full.png`.
+* **One-Variable-at-a-Time Ablations (3 real clips):**
+  * `flyover_aae53e06` (30 frames): `baseline` (`sequential`, `overlap=10`) = `2/30` (`80.6s`); **`matcher_exhaustive` = `30/30` (`5,804` pts, `0.605px`, `254.83s`)**; all other sequential variants (`frames_15`, `overlap=20`, `sift_4096`, `dsp=True`, `first_octave=0`, `cam_PINHOLE`, `img_800`, `reproj=4px`, `init_tri=1.5deg`) = `0–2/30`.
+  * `road_72452997` (20 frames): `baseline` = `20/20` (`3,578` pts, `0.394px`, `230.64s`); **`matcher_exhaustive` = `20/20` (`4,585` pts, `0.404px`, `189.47s`)**; `sift_first_octave_0` = `20/20` (`3,297` pts, `150.23s`); `init_tri_1.5deg` = `20/20` (`2,724` pts, `128.85s`); `cam_PINHOLE` = `20/20` (`3,845` pts, `130.12s`); `single_model_only` (`multiple_models=False`) = `2/20` (`1,878` pts).
+  * `clip_b` (20 frames, 4K): `baseline` = `12/20` (`2,670` pts, `0.605px`, `109.55s`); `matcher_exhaustive` = `9/20` (`2,616` pts); **`sift_first_octave_0` = `15/20` (`910` pts, `0.655px`, `98.65s`)**; `init_tri_1.5deg` = `9/20`; `cam_PINHOLE` = `12/20`.
+* **Honest Fallback & `getpass`:**
+  * Synthetic `testsrc` (`after_synth_proxy`) now returns `status=PARTIAL` (`Quality: Approximate / Proxy Geometry (Tier 3)`) with the amber warning banner in `docs/audit/honest_proxy_fallback.png` instead of `COMPLETE`.
+  * `scripts/publish_mission_to_cloud.py` now prompts with `getpass.getpass()` (or reads `AEROMESH_PUBLISH_TOKEN` / `AEROMESH_PUBLISH_PASSWORD`) and warns if `--password` is passed on the CLI; `AwaitingComputeBanner.jsx` omits `--password`.
+* **Unit tests (`pytest` & frontend):** `15 passed in 4.61s` (`test_honest_sfm_fallback.py`, `test_pycolmap_compat.py`, `test_pipeline_status_model.py`, `test_persistent_backends.py`, `test_publish_bundle.py`); frontend `npm run test:url` `24/24` passed.
 
 ---
 

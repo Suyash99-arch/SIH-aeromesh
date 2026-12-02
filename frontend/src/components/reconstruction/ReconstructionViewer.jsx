@@ -1982,8 +1982,11 @@ export default function ReconstructionViewer({
           </div>
         )}
 
-        {/* Tier 4 Honest Warning Banner */}
-        {(tierUsed === 4 || qualityLabel === "Geometric Proxy") && (
+        {/* Honest Approximate / Proxy Geometry Warning Banner */}
+        {(reconstructionMeta?.is_approximate ||
+          mission?.reconstruction?.is_approximate ||
+          tierUsed >= 3 ||
+          /approximate|proxy|partial/i.test(String(qualityLabel || ""))) && (
           <div
             role="alert"
             style={{
@@ -2009,7 +2012,9 @@ export default function ReconstructionViewer({
             }}
           >
             <span style={{ fontSize: "15px" }}>⚠️</span>
-            <span>3D reconstruction failed for this video; showing camera path and ground reference only</span>
+            <span>
+              Approximate / proxy geometry ({qualityLabel || "not full SfM"}); camera path or monocular/partial estimate only
+            </span>
           </div>
         )}
 

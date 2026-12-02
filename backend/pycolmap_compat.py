@@ -151,7 +151,12 @@ def match_features_compat(
     else:
         seq_opts = mod.SequentialMatchingOptions()
         _set_if_has(seq_opts, "overlap", overlap)
-        _set_if_has(seq_opts, "loop_detection", loop_detection)
+        # Only enable loop_detection when a vocab_tree_path actually exists; otherwise COLMAP 3.11+ SIGABRTs in visual_index.h
+        vtp = getattr(seq_opts, "vocab_tree_path", "")
+        if loop_detection and vtp and os.path.isfile(str(vtp)):
+            _set_if_has(seq_opts, "loop_detection", True)
+        else:
+            _set_if_has(seq_opts, "loop_detection", False)
         mod.match_sequential(
             database_path=database_path,
             sift_options=sift_options,

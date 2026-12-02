@@ -1,7 +1,7 @@
 export default function AwaitingComputeBanner({ mission }) {
   const missionId = mission?.id || mission?._id || "<mission-id>";
   const videoUrl = mission?.assets?.video || mission?.video?.url || "";
-  const publishCmd = `python scripts/publish_mission_to_cloud.py --mission-id ${missionId} --email <your-email> --password <your-password>`;
+  const publishCmd = `python scripts/publish_mission_to_cloud.py --mission-id ${missionId} --email <your-email>`;
 
   return (
     <div

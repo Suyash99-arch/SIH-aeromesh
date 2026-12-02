@@ -15,6 +15,8 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Dict, Optional, Tuple
 
+from backend.pipeline_config import SFM_MIN_REGISTRATION_RATIO
+
 
 class MissionStatus(str, Enum):
     NOT_RUN = "NOT_RUN"
@@ -119,12 +121,19 @@ def resolve_mission_status(
     reg_cams = int(recon.get("registered_cameras") or mission_data.get("registered_cameras") or 0)
     points = int(recon.get("sparse_point_count") or recon.get("point_count") or mission_data.get("sparse_point_count") or 0)
     mesh_faces = int((recon.get("mesh") or {}).get("face_count", 0) or recon.get("mesh_faces", 0))
+    tier_used = int(recon.get("tier_used") or 0)
+    engine_name = str(recon.get("engine") or "")
+    is_approximate = bool(recon.get("is_approximate")) or tier_used in (3, 4) or engine_name in (
+        "tier4_geometric_proxy",
+        "depth_anything_monocular",
+        "pycolmap_sparse_only",
+    )
 
     if total_imgs == 0:
         stage_breakdown["reconstruction"] = "NOT_RUN"
     elif reg_cams == 0:
         stage_breakdown["reconstruction"] = "FAILED"
-    elif reg_cams < total_imgs * 0.7:
+    elif is_approximate or reg_cams < total_imgs * SFM_MIN_REGISTRATION_RATIO:
         stage_breakdown["reconstruction"] = "PARTIAL"
     else:
         stage_breakdown["reconstruction"] = "COMPLETED"
@@ -146,9 +155,13 @@ def resolve_mission_status(
             return MissionStatus.PARTIAL, "reconstruction", reason, stage_breakdown
         return MissionStatus.FAILED, "reconstruction", reason, stage_breakdown
 
-    # Partial reconstruction (some cameras registered, or sparse cloud without full mesh)
+    # Approximate / proxy geometry or partial reconstruction (never plain COMPLETE)
     if stage_breakdown["reconstruction"] == "PARTIAL":
-        return MissionStatus.PARTIAL, None, f"Reconstruction partial: {reg_cams}/{total_imgs} cameras registered", stage_breakdown
+        if is_approximate and reg_cams >= total_imgs * SFM_MIN_REGISTRATION_RATIO:
+            reason = recon.get("error") or "Approximate / proxy geometry (monocular or geometric fallback; not full SfM)"
+        else:
+            reason = f"Reconstruction partial: {reg_cams}/{total_imgs} cameras registered (approximate / proxy geometry)"
+        return MissionStatus.PARTIAL, None, reason, stage_breakdown
 
     # Complete
     if stage_breakdown["detection"] == "COMPLETED" and stage_breakdown["reconstruction"] in ("COMPLETED", "PARTIAL") and reg_cams > 0:

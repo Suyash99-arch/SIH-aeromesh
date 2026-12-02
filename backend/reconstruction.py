@@ -17,6 +17,7 @@ except ImportError:
     cv2 = None
 import numpy as np
 
+from backend.pipeline_config import COLMAP_EXHAUSTIVE_MAX_FRAMES, SFM_MIN_REGISTRATION_RATIO
 from backend.pycolmap_compat import (
     build_incremental_options_compat,
     extract_features_compat,
@@ -110,17 +111,18 @@ KEYFRAME_MAX_FRAMES = int(os.getenv("RECONSTRUCTION_MAX_FRAMES", os.getenv("KEYF
 
 def _colmap_matcher_settings(total_frames: int) -> tuple[str, int, bool]:
     """Resolve configurable COLMAP pairing for the current image sequence."""
-    matcher = os.getenv("COLMAP_MATCHER", "sequential").strip().lower()
+    matcher = os.getenv("COLMAP_MATCHER", "auto").strip().lower()
     overlap = max(1, int(os.getenv("COLMAP_OVERLAP", "10")))
     loop_detection = os.getenv("COLMAP_LOOP_DETECTION", "false").strip().lower() in {"1", "true", "yes", "on"}
 
-    # Step 1.f: Reuse sequential matcher with overlap; no exhaustive matching unless registration < 60%
-    if total_frames > 40:
+    # Use exhaustive matching for short sequences (<= COLMAP_EXHAUSTIVE_MAX_FRAMES) so low-parallax
+    # adjacent frames still connect across wider temporal baselines; fall back to sequential above cap.
+    if total_frames > COLMAP_EXHAUSTIVE_MAX_FRAMES:
         matcher = "sequential"
     elif matcher in {"auto", "default", ""}:
-        matcher = "sequential"
+        matcher = "exhaustive" if total_frames <= COLMAP_EXHAUSTIVE_MAX_FRAMES else "sequential"
     elif matcher not in {"sequential", "exhaustive"}:
-        matcher = "sequential"
+        matcher = "exhaustive" if total_frames <= COLMAP_EXHAUSTIVE_MAX_FRAMES else "sequential"
     return matcher, overlap, loop_detection
 
 
@@ -348,6 +350,9 @@ def extract_frames_with_quality(
         eval_stride = 6
     else:
         eval_stride = 1 if total_frames <= 150 else (2 if total_frames <= 600 else 3)
+        # Ensure candidate evaluation spans the full video instead of saturating max_frames on the first ~1s
+        coverage_stride = max(1, total_frames // max(1, effective_max_frames))
+        eval_stride = max(eval_stride, coverage_stride)
 
     while frame_index < total_frames:
         if frame_index % eval_stride != 0 and frame_index != 0:
@@ -2274,11 +2279,13 @@ def generate_geometric_proxy_reconstruction(
 
     return {
         "success": True,
-        "status": ReconstructionStatus.COMPLETED.value,
+        "status": ReconstructionStatus.PARTIAL.value,
         "engine": "geometric_proxy_fallback",
         "tier_used": 4,
-        "quality_label": "Geometric Proxy",
-        "warning": "3D reconstruction failed for this video; showing camera path and ground reference only",
+        "is_approximate": True,
+        "geometry_source": "approximate_proxy",
+        "quality_label": "Approximate / Proxy Geometry",
+        "warning": "3D reconstruction failed for this video; showing approximate / proxy geometry only",
         "failure_reason": failure_reason,
         "object_positions_approximate": True,
         "sparse_point_count": len(all_pts),
@@ -2565,7 +2572,10 @@ def run_reconstruction_pipeline(
             if da_res.get("success") and da_res.get("point_count", 0) > 0 and (output_dir / "point_cloud.ply").exists():
                 da_res["sfm_attempts"] = all_sfm_attempts
                 da_res["tier_used"] = 3
-                da_res["quality_label"] = "Monocular"
+                da_res["status"] = ReconstructionStatus.PARTIAL.value
+                da_res["is_approximate"] = True
+                da_res["geometry_source"] = "approximate_proxy"
+                da_res["quality_label"] = "Approximate / Proxy Geometry"
                 return da_res
         except Exception as _da_exc:
             logger.warning("Tier 3 Depth-Anything fallback failed: %s", _da_exc)
@@ -2583,7 +2593,9 @@ def run_reconstruction_pipeline(
                 "status": ReconstructionStatus.PARTIAL.value,
                 "engine": "pycolmap_sparse_only",
                 "tier_used": 4,
-                "quality_label": "Sparse",
+                "is_approximate": True,
+                "geometry_source": "partial_sfm",
+                "quality_label": "Approximate / Partial SfM",
                 "sparse_point_count": partial_pts,
                 "point_count": partial_pts,
                 "dense_point_count": 0,
@@ -2665,9 +2677,12 @@ def run_reconstruction_pipeline(
     mesh_available = dense_and_mesh["mesh"]["status"] == "AVAILABLE"
     reg_cams = sfm_res["registered_cameras"]
     tot_cams = len(frame_files)
-    if mesh_available:
+    low_registration = tot_cams > 0 and reg_cams < tot_cams * SFM_MIN_REGISTRATION_RATIO
+    if low_registration:
+        final_status = ReconstructionStatus.PARTIAL.value if reg_cams >= 3 else ReconstructionStatus.FAILED.value
+    elif mesh_available:
         final_status = ReconstructionStatus.COMPLETED.value
-    elif reg_cams >= max(3, int(tot_cams * 0.70)) or sfm_res.get("sparse_point_count", 0) >= 100:
+    elif reg_cams >= max(3, int(tot_cams * SFM_MIN_REGISTRATION_RATIO)) or sfm_res.get("sparse_point_count", 0) >= 100:
         final_status = ReconstructionStatus.SPARSE_RECONSTRUCTED.value
     elif reg_cams >= 3:
         final_status = ReconstructionStatus.PARTIAL.value
@@ -2738,7 +2753,13 @@ def run_reconstruction_pipeline(
         "status": final_status,
         "engine": "pycolmap_authoritative",
         "tier_used": sfm_res.get("tier_used", 1),
-        "quality_label": "Full" if mesh_available else ("Dense" if dense_and_mesh["dense"].get("point_count", 0) > 0 else "Sparse"),
+        "is_approximate": bool(low_registration),
+        "geometry_source": "partial_sfm" if low_registration else "colmap_sfm",
+        "quality_label": (
+            "Approximate / Partial SfM"
+            if low_registration
+            else ("Full" if mesh_available else ("Dense" if dense_and_mesh["dense"].get("point_count", 0) > 0 else "Sparse"))
+        ),
         "sparse_point_count": sfm_res["sparse_point_count"],
         "point_count": reported_point_count,
         "dense_point_count": dense_and_mesh["dense"]["point_count"],
