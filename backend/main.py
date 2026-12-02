@@ -411,7 +411,24 @@ if cors_origins_env:
 
 # 2. HTTP Security Headers
 from starlette.middleware.gzip import GZipMiddleware
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+class SelectiveGZipMiddleware:
+    """Apply GZipMiddleware to JSON/text responses, but never compress video/3D binary or Range requests."""
+
+    def __init__(self, app, minimum_size: int = 1000):
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            return await self.app(scope, receive, send)
+        path = scope.get("path", "")
+        headers = dict(scope.get("headers") or [])
+        if b"range" in headers or path.endswith(("/video", "/video/proxy", "/mesh", "/pointcloud")) or "/storage/" in path:
+            return await self.app(scope, receive, send)
+        return await self.gzip(scope, receive, send)
+
+
+app.add_middleware(SelectiveGZipMiddleware, minimum_size=1000)
 app.add_middleware(SecurityHeadersMiddleware)
 
 # 3. URL Compatibility & Normalization Middleware (Fixes 404s for /missions and /api/v1/...)
@@ -1680,7 +1697,6 @@ async def estimate_system_eta(
     }
 
 
-@app.get("/health")
 @app.get("/ping")
 @app.get("/api/v1/ping")
 async def keepalive_ping():
@@ -1688,6 +1704,7 @@ async def keepalive_ping():
     return {"ok": True, "status": "alive"}
 
 
+@app.get("/health")
 @app.get("/api/health", deprecated=True)
 @app.get("/api/v1/health")
 async def health():
@@ -3905,17 +3922,19 @@ def _compute_storage_breakdown(current_user: Optional[UserRecord]) -> tuple[Dict
 def _enforce_upload_quota(current_user: Optional[UserRecord], incoming_bytes: int) -> None:
     mission_sizes, total_bucket_bytes = _compute_storage_breakdown(current_user)
     user_used_bytes = sum(mission_sizes.values())
-    user_limit_bytes = STORAGE_QUOTA_PER_USER_MB * 1024 * 1024
+    quota_mb = int(os.getenv("STORAGE_QUOTA_PER_USER_MB", "3072"))
+    user_limit_bytes = quota_mb * 1024 * 1024
     if user_used_bytes + incoming_bytes > user_limit_bytes:
         raise HTTPException(
             status_code=413,
-            detail=f"Storage quota exceeded ({STORAGE_QUOTA_PER_USER_MB} MB per-user limit). Delete unused missions to free space.",
+            detail=f"Storage quota exceeded ({quota_mb} MB per-user limit). Delete unused missions to free space.",
         )
-    bucket_limit_bytes = BUCKET_SOFT_LIMIT_MB * 1024 * 1024
+    soft_limit_mb = int(os.getenv("BUCKET_SOFT_LIMIT_MB", "9000"))
+    bucket_limit_bytes = soft_limit_mb * 1024 * 1024
     if total_bucket_bytes + incoming_bytes > bucket_limit_bytes:
         raise HTTPException(
             status_code=507,
-            detail=f"Storage bucket soft limit reached ({BUCKET_SOFT_LIMIT_MB} MB). Delete unused missions to free space.",
+            detail=f"Storage bucket soft limit reached ({soft_limit_mb} MB). Delete unused missions to free space.",
         )
 
 
