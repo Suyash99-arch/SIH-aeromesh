@@ -83,7 +83,7 @@ def test_colmap_matcher_selection_is_configurable(monkeypatch):
     monkeypatch.delenv("COLMAP_MATCHER", raising=False)
     monkeypatch.delenv("COLMAP_OVERLAP", raising=False)
     monkeypatch.delenv("COLMAP_LOOP_DETECTION", raising=False)
-    assert _colmap_matcher_settings(38) == ("sequential", 10, False)
+    assert _colmap_matcher_settings(38) == ("exhaustive", 10, False)
 
     monkeypatch.setenv("COLMAP_MATCHER", "exhaustive")
     monkeypatch.setenv("COLMAP_OVERLAP", "6")
@@ -187,7 +187,7 @@ def test_reconstruction_pipeline_failure_when_sfm_yields_no_points(tmp_path):
         # SfM failure correctly routes to Tier 4 geometric proxy fallback (or fail-soft status)
         assert (
             (result["success"] is False and result["status"] == ReconstructionStatus.FAILED.value)
-            or (result.get("tier_used") == 4 and result.get("quality_label") == "Geometric Proxy")
+            or (result.get("tier_used") == 4 and result.get("quality_label") == "Approximate / Proxy Geometry")
         )
 
 
