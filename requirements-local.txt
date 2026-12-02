@@ -5,4 +5,5 @@ scipy>=1.11.0
 torch>=2.2.0
 torchvision>=0.17.0
 ultralytics>=8.3.0
+pycolmap>=3.10,<4.0  # Tested with 3.11.1; backend/pycolmap_compat.py also supports legacy 0.4-0.7 API
 

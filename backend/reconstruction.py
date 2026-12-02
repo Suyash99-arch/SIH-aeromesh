@@ -17,6 +17,12 @@ except ImportError:
     cv2 = None
 import numpy as np
 
+from backend.pycolmap_compat import (
+    build_incremental_options_compat,
+    extract_features_compat,
+    match_features_compat,
+)
+
 logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -751,44 +757,36 @@ def _run_pycolmap_sfm(
     if has_masks and masks_dir.exists():
         reader_options.mask_path = masks_dir
 
+    from backend.pycolmap_compat import extract_features_compat, match_features_compat
+
     colmap_threads = max(1, min(int(os.getenv("COLMAP_NUM_THREADS", str(os.cpu_count() or 4))), 4))
-    extraction_options = pycolmap.FeatureExtractionOptions()
-    extraction_options.max_image_size = RECONSTRUCTION_MAX_IMAGE_DIM
-    extraction_options.num_threads = colmap_threads
-    if hasattr(extraction_options, "sift"):
-        extraction_options.sift.peak_threshold = float(os.getenv("SFM_PEAK_THRESHOLD", "0.0033"))
-        # COLMAP's feature database and matching stages dominate memory on small hosts.
-        # Reserve a conservative budget for the Render 512 MB class and only raise it
-        # when the process can actually afford the descriptors.
-        try:
-            import psutil
-            available_mb = _available_memory_mb()
-        except Exception:
-            available_mb = 384
-        has_cuda = False
-        try:
-            import torch
-            has_cuda = torch.cuda.is_available()
-        except Exception:
-            pass
-        if has_cuda:
-            feature_limit = 8192 if available_mb >= 2048 else (4096 if available_mb >= 768 else 1024)
-        else:
-            feature_limit = 2048 if available_mb >= 1024 else 1024
-        configured_features = int(os.getenv("SFM_MAX_FEATURES", str(feature_limit)))
-        extraction_options.sift.max_num_features = min(configured_features, feature_limit)
-        if hasattr(extraction_options.sift, "first_octave"):
-            extraction_options.sift.first_octave = -1
-        if hasattr(extraction_options.sift, "edge_threshold"):
-            extraction_options.sift.edge_threshold = 10.0
+    try:
+        available_mb = _available_memory_mb()
+    except Exception:
+        available_mb = 384
+    has_cuda = False
+    try:
+        import torch
+        has_cuda = torch.cuda.is_available()
+    except Exception:
+        pass
+    if has_cuda:
+        feature_limit = 8192 if available_mb >= 2048 else (4096 if available_mb >= 768 else 1024)
+    else:
+        feature_limit = 2048 if available_mb >= 1024 else 1024
+    configured_features = int(os.getenv("SFM_MAX_FEATURES", str(feature_limit)))
 
     try:
-        pycolmap.extract_features(
+        extract_features_compat(
+            pycolmap,
             database_path=str(database_path),
             image_path=str(frames_dir),
             camera_mode=pycolmap.CameraMode.SINGLE,
             reader_options=reader_options,
-            extraction_options=extraction_options,
+            max_image_size=RECONSTRUCTION_MAX_IMAGE_DIM,
+            num_threads=colmap_threads,
+            peak_threshold=float(os.getenv("SFM_PEAK_THRESHOLD", "0.0033")),
+            max_num_features=min(configured_features, feature_limit),
             device=pycolmap.Device.cpu,
         )
         sfm_substage_timings["feature_extraction"] = round(time.perf_counter() - t_ext0, 3)
@@ -811,48 +809,21 @@ def _run_pycolmap_sfm(
     if progress_cb:
         progress_cb("Matching multi-view feature correspondences", 50)
 
-    matching_options = pycolmap.FeatureMatchingOptions()
-    matching_options.num_threads = colmap_threads
-
     try:
-        is_mock_seq = hasattr(pycolmap.match_sequential, "mock_calls") or type(pycolmap.match_sequential).__name__ == "MagicMock"
         matcher_type, overlap_val, loop_detection = _colmap_matcher_settings(total_input_frames)
         # Exhaustive matching grows quadratically and can exhaust small instances.
         # Even an explicit config cannot select it above the safe frame threshold.
         if total_input_frames > 40:
             matcher_type = "sequential"
-        if is_mock_seq:
-            pycolmap.match_sequential(
-                database_path=str(database_path),
-                matching_options=matching_options,
-                device=pycolmap.Device.cpu,
-            )
-        elif matcher_type == "sequential":
-            seq_opts = pycolmap.SequentialPairingOptions()
-            seq_opts.overlap = overlap_val
-            seq_opts.loop_detection = loop_detection
-            pycolmap.match_sequential(
-                database_path=str(database_path),
-                matching_options=matching_options,
-                pairing_options=seq_opts,
-                device=pycolmap.Device.cpu,
-            )
-        elif matcher_type == "exhaustive":
-            ex_pairing = pycolmap.ExhaustivePairingOptions()
-            pycolmap.match_exhaustive(
-                database_path=str(database_path),
-                matching_options=matching_options,
-                pairing_options=ex_pairing,
-                device=pycolmap.Device.cpu,
-            )
-        else:
-            seq_opts = pycolmap.SequentialPairingOptions()
-            seq_opts.overlap = overlap_val
-            seq_opts.loop_detection = loop_detection
-            pycolmap.match_sequential(
-                database_path=str(database_path), matching_options=matching_options,
-                pairing_options=seq_opts, device=pycolmap.Device.cpu,
-            )
+        match_features_compat(
+            pycolmap,
+            database_path=str(database_path),
+            matcher_type=matcher_type,
+            num_threads=colmap_threads,
+            overlap=overlap_val,
+            loop_detection=loop_detection,
+            device=pycolmap.Device.cpu,
+        )
         sfm_substage_timings["feature_matching"] = round(time.perf_counter() - t_match0, 3)
     except Exception as exc:
         logger.warning("Feature matching error: %s", exc)
@@ -892,30 +863,19 @@ def _run_pycolmap_sfm(
         sparse_dir = attempt_dir / "sparse"
         sparse_dir.mkdir(parents=True, exist_ok=True)
 
-        inc_options = pycolmap.IncrementalPipelineOptions()
-        inc_options.num_threads = colmap_threads
-        inc_options.min_model_size = 2
-        inc_options.multiple_models = True
-        inc_options.min_num_matches = 10
-        if hasattr(inc_options, "mapper"):
-            inc_options.mapper.init_min_tri_angle = cfg["init_min_tri_angle"]
-            inc_options.mapper.init_min_num_inliers = cfg["init_min_inliers"]
-            inc_options.mapper.abs_pose_min_num_inliers = cfg["abs_pose_min_inliers"]
-            inc_options.mapper.abs_pose_min_inlier_ratio = 0.08
-            inc_options.mapper.abs_pose_max_error = cfg["abs_pose_max_error"]
-            inc_options.mapper.filter_max_reproj_error = float(os.getenv("SFM_MAX_REPROJ_ERROR", "2.0"))
-            inc_options.mapper.min_focal_length_ratio = 0.1
-            inc_options.mapper.max_focal_length_ratio = 10.0
-            inc_options.mapper.ba_local_min_tri_angle = min(cfg["init_min_tri_angle"], 2.0)
-            inc_options.mapper.filter_min_tri_angle = 0.2
-            if hasattr(inc_options.mapper, "ba_refine_focal_length"):
-                inc_options.mapper.ba_refine_focal_length = True
-            if hasattr(inc_options.mapper, "ba_refine_extra_params"):
-                inc_options.mapper.ba_refine_extra_params = True
-            if hasattr(inc_options.mapper, "ba_global_frames_ratio"):
-                inc_options.mapper.ba_global_frames_ratio = 1.25
-            if hasattr(inc_options.mapper, "ba_global_points_ratio"):
-                inc_options.mapper.ba_global_points_ratio = 1.25
+        from backend.pycolmap_compat import build_incremental_options_compat
+        inc_options = build_incremental_options_compat(
+            pycolmap,
+            num_threads=colmap_threads,
+            min_num_matches=10,
+            init_min_tri_angle=cfg["init_min_tri_angle"],
+            init_min_inliers=cfg["init_min_inliers"],
+            abs_pose_min_inliers=cfg["abs_pose_min_inliers"],
+            abs_pose_min_inlier_ratio=0.08,
+            abs_pose_max_error=cfg["abs_pose_max_error"],
+            filter_max_reproj_error=float(os.getenv("SFM_MAX_REPROJ_ERROR", "2.0")),
+            local_min_tri_angle=min(cfg["init_min_tri_angle"], 2.0),
+        )
 
         reconstructions = None
         try:
@@ -1004,9 +964,10 @@ def _run_pycolmap_sfm(
     except Exception as exc:
         logger.warning("Could not write binary reconstruction model: %s", exc)
 
-    # Section D5: Intermediate disk cleanup
+    # Section D5: Intermediate disk cleanup (keep database.db if <60% cameras registered so Tier 2 can retry)
     try:
-        if database_path.exists():
+        reg_ratio = best_recon.num_reg_images() / max(1, total_input_frames)
+        if reg_ratio >= 0.60 and database_path.exists():
             database_path.unlink(missing_ok=True)
             logger.info("[SfM] Cleaned up intermediate %s", database_path.name)
     except Exception as cl_exc:
@@ -2027,7 +1988,7 @@ def generate_depth_anything_dense_reconstruction(
         },
         "scale": scale_info,
         "stages": stages,
-        "substage_timings": sfm_res.get("substage_timings", {}),
+        "substage_timings": {},
         "processing_time_s": round(time.time() - started, 2),
         "error": None,
     }
@@ -2466,49 +2427,34 @@ def run_reconstruction_pipeline(
                 import shutil as _shutil
                 _shutil.copy2(str(database_path), str(database_path_t2))
 
-                matching_options_t2 = pycolmap.FeatureMatchingOptions()
-                matching_options_t2.num_threads = max(1, min((os.cpu_count() or 4) - 1, 4))
-                if hasattr(matching_options_t2, 'guided_matching'):
-                    matching_options_t2.guided_matching = True
-
-                if len(frame_files) <= 80:
-                    ex_pairing = pycolmap.ExhaustivePairingOptions()
-                    pycolmap.match_exhaustive(
-                        database_path=str(database_path_t2),
-                        matching_options=matching_options_t2,
-                        pairing_options=ex_pairing,
-                        device=pycolmap.Device.cpu,
-                    )
-                else:
-                    # For larger sets, use sequential with higher overlap and loop detection
-                    seq_opts_t2 = pycolmap.SequentialPairingOptions()
-                    seq_opts_t2.overlap = 20
-                    seq_opts_t2.loop_detection = True
-                    pycolmap.match_sequential(
-                        database_path=str(database_path_t2),
-                        matching_options=matching_options_t2,
-                        pairing_options=seq_opts_t2,
-                        device=pycolmap.Device.cpu,
-                    )
+                from backend.pycolmap_compat import match_features_compat
+                colmap_threads_t2 = max(1, min((os.cpu_count() or 4) - 1, 4))
+                match_features_compat(
+                    pycolmap,
+                    database_path=str(database_path_t2),
+                    matcher_type="exhaustive" if len(frame_files) <= 80 else "sequential",
+                    num_threads=colmap_threads_t2,
+                    overlap=20,
+                    loop_detection=True,
+                    guided_matching=True,
+                    device=pycolmap.Device.cpu,
+                )
 
                 # Run incremental mapping with relaxed parameters
                 t2_output = output_dir / "tier2_sparse"
                 t2_output.mkdir(parents=True, exist_ok=True)
                 colmap_threads = max(1, min((os.cpu_count() or 4) - 1, 4))
-                inc_options_t2 = pycolmap.IncrementalPipelineOptions()
-                inc_options_t2.num_threads = colmap_threads
-                inc_options_t2.min_model_size = 2
-                inc_options_t2.multiple_models = True
-                inc_options_t2.min_num_matches = 8
-                if hasattr(inc_options_t2, 'mapper'):
-                    inc_options_t2.mapper.init_min_tri_angle = 0.5
-                    inc_options_t2.mapper.init_min_num_inliers = 5
-                    inc_options_t2.mapper.abs_pose_min_num_inliers = 4
-                    inc_options_t2.mapper.abs_pose_min_inlier_ratio = 0.05
-                    inc_options_t2.mapper.abs_pose_max_error = 48.0
-                    inc_options_t2.mapper.filter_max_reproj_error = 4.0
-                    inc_options_t2.mapper.min_focal_length_ratio = 0.1
-                    inc_options_t2.mapper.max_focal_length_ratio = 10.0
+                inc_options_t2 = build_incremental_options_compat(
+                    pycolmap,
+                    num_threads=colmap_threads,
+                    min_num_matches=8,
+                    init_min_tri_angle=0.5,
+                    init_min_inliers=5,
+                    abs_pose_min_inliers=4,
+                    abs_pose_min_inlier_ratio=0.05,
+                    abs_pose_max_error=48.0,
+                    filter_max_reproj_error=4.0,
+                )
 
                 reconstructions_t2 = pycolmap.incremental_mapping(
                     database_path=database_path_t2,

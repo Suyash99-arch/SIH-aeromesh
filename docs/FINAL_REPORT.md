@@ -24,6 +24,8 @@
 | **Phase C: Production Persistence Verify** | `fix-video-proxy-s3` -> `6100f364` | **PASS** | Verified on Vercel + Neon + Backblaze B2: register/logout/login, **200 MB direct-to-B2 multipart upload in `107.31s`** (`40/40` parts `200 OK`), refresh persistence (`sizeMb: 200`), Render restart persistence (`pre_restart_login_ok: true`), B2 `206` playback (**time to first frame `4.82s`**, `0` console errors), and `DELETE` cleanup (`404` after delete, `usedMbAfterDelete: 77.57`). |
 | **Phase D: Speed & Resilience** | `phase-d-speed-resilience` (`448a934b`) | **PASS** | Added Neon DB pooling (`pool_size=5, pool_recycle=300`), `GZipMiddleware`, `ETag`/`304` on `/missions` & `/missions/{id}`, `/api/v1/ping` keep-alive, and frontend shared `>=15s` health poll + tab-hidden pause + jitter/`Retry-After` + HTML error scrubbing. |
 | **Phase E: Publish to Cloud** | `phase-e-publish-cloud` (`6100f364`) | **PASS** | Added `POST /publish/presign`, `POST /publish/bundle`, S3 mesh `307` redirect, and `scripts/publish_mission_to_cloud.py` (reusing `export_demo_seed.py` 720p `+faststart` & GLB `<6 MB`). Tested end-to-end with synthetic mission (`test_publish_bundle.py`). |
+| **Pipeline Status Model** | `fix-pipeline-status` (`074fae99`) | **PASS** | Added explicit backend `mission.pipeline` state model (`UPLOADED_AWAITING_COMPUTE`, `QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`), 8-stage stepper with `"Needs local compute"` in light mode, and local `FAILED` state verified in headed Chrome (`docs/audit/local_failed_state.png`). |
+| **pycolmap 3.11.1 Compat & Local SfM** | `fix-pycolmap` | **PASS** | Diagnosed `pycolmap 3.11.1` (`Sift*Options`, `local_ba_min_tri_angle`) vs legacy (`Feature*Options`); added `backend/pycolmap_compat.py`, pinned `pycolmap>=3.10,<4.0` in `requirements-local.txt`, fixed Tier 2 `database.db` cleanup & Tier 3 `sfm_res` typo, verified full local CPU pipeline (`real_flyover` + `synth_testsrc`), and published+verified a locally-processed mission on Vercel+Render (`docs/audit/prod_published_video.png`, `docs/audit/prod_published_3d.png`). |
 
 ---
 
@@ -56,6 +58,16 @@
 ### E2E Spec (`frontend/e2e/live.spec.js`)
 * **Pre-fix Production (`478e1f9d`):** `3 passed, 2 failed` (Test 4 failed because `ProcessingProgressPage.jsx` lightweight mode rendered `"Pipeline Execution Status"` instead of mission name/filename; Test 5 failed because `App.jsx` `listMissions()` resolved after logout).
 * **Post-fix Local (`final-verify` against local `PIPELINE_MODE=light` + Vite):** **`5 passed (1.3m)`** — Tests A, B, C, D/E/F/H/I, and H (390px dark+light) all passed. (Production Vercel will pass Test 4 & Test 5 once `final-verify` is merged to `main` and redeployed.)
+
+### `pycolmap` Compatibility & Local CPU Pipeline (`fix-pycolmap`)
+* **Diagnosis:** Installed `.venv` `pycolmap` is `3.11.1`, which replaced `FeatureExtractionOptions`/`FeatureMatchingOptions`/`SequentialPairingOptions`/`ExhaustivePairingOptions` with `SiftExtractionOptions`/`SiftMatchingOptions`/`SequentialMatchingOptions`/`ExhaustiveMatchingOptions`, and renamed `IncrementalMapperOptions.ba_local_min_tri_angle` to `local_ba_min_tri_angle` and `ba_global_frames_ratio` to `ba_global_images_ratio`. Demo seed metadata (`aae53e06/.../reconstruction_metadata.json`) records `"engine": "pycolmap_authoritative"` without a `pycolmap` version string.
+* **Local CPU Pipeline Runs (`verify_local_pipeline.py`):**
+  * `real_flyover` (`video_proxy.mp4`, 40 frames): `pipeline_state=COMPLETED`, `status=PARTIAL` (`3/40` cameras registered, `2,320` COLMAP sparse points / `240,000` fused points, `35,864` mesh faces, `0.416px` mean reproj error, `stage_5_pycolmap_sfm_mesh=341.737s`, total `351.93s`).
+  * `synth_testsrc` (`ffmpeg` `testsrc=640x360:rate=24`, 36 frames): `pipeline_state=COMPLETED`, `status=COMPLETE` (Tier 4 geometric proxy after `2/36` COLMAP registration due to synthetic 2D test pattern lacking 3D parallax; `1,573` sparse points, `1,800` mesh faces).
+* **Local `FAILED` State & Cloud Publish:**
+  * Local `FAILED` state verified in headed Chrome (`docs/audit/local_failed_state.png`): `Execution Failed: VIDEO`, `✗ 01 Video`, `OpenCV could not decode the uploaded video`, and `Retry Full Pipeline` button.
+  * Published `real_flyover` via `scripts/publish_mission_to_cloud.py` to Render + B2 and verified on `https://sih-aeromesh-blond.vercel.app/` in headed Chrome (`docs/audit/prod_published_video.png`, `docs/audit/prod_published_3d.png`): `1280x720` video playback (`readyState=3`), `532x638` 3D canvas, `63` vehicles, `24` entry/exit points, `2,320` points, `0` page errors, followed by `DELETE` cleanup (`200`).
+* **Unit Tests (`pytest`):** `10 passed in 5.05s` across `test_pycolmap_compat.py`, `test_pipeline_status_model.py`, `test_persistent_backends.py`, and `test_publish_bundle.py`.
 
 ---
 
