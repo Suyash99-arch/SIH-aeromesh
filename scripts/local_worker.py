@@ -165,9 +165,10 @@ def _default_pipeline_runner(
     hw: dict[str, Any],
     progress_cb: Callable[[str, int, float], None],
 ) -> dict[str, Any]:
-    """Run the full local AeroMesh pipeline in an isolated temporary AEROMESH_DATA_DIR."""
+    """Run the full local AeroMesh pipeline directly in an isolated temporary AEROMESH_DATA_DIR (no HTTP upload limits)."""
     import importlib
-    from fastapi.testclient import TestClient
+    import shutil
+    import uuid
 
     progress_cb("video", 12, 0.5)
     prepared_video, settings = _prepare_worker_video(video_path, work_dir, hw)
@@ -186,64 +187,108 @@ def _default_pipeline_runner(
 
     import backend.database as db_mod
     import backend.main as main_mod
+    from backend.models import Base
+    from backend.status import build_mission_pipeline_state
+    from backend.video_ingest import probe_video
+
     db_mod._cached_engine = None
     db_mod._cached_db_url = None
     importlib.reload(main_mod)
+    eng = db_mod.get_configured_engine()
+    if eng is not None:
+        Base.metadata.create_all(bind=eng)
 
     t0 = time.perf_counter()
-    with TestClient(main_mod.app) as local_client:
-        guest = local_client.post("/api/v1/auth/guest").json()
-        hdr = {"Authorization": f"Bearer {guest['access_token']}"}
-        m_resp = local_client.post(f"/api/v1/missions?name=worker_{mission_id[:8]}", headers=hdr).json()
-        local_mid = (m_resp.get("mission") or m_resp)["id"]
+    local_mid = str(uuid.uuid4())
+    mission_dir = main_mod.MISSIONS_DIR / local_mid
+    mission_dir.mkdir(parents=True, exist_ok=True)
+    local_video_path = mission_dir / "video.mp4"
+    shutil.copy2(prepared_video, local_video_path)
 
-        with prepared_video.open("rb") as f:
-            up = local_client.post(
-                f"/api/v1/missions/{local_mid}/upload",
-                files={"file": (prepared_video.name, f, "video/mp4")},
-                headers=hdr,
+    probe = probe_video(local_video_path)
+    video_info = {
+        "filename": prepared_video.name,
+        "size_bytes": local_video_path.stat().st_size,
+        "fps": float(probe.get("fps") or 0.0),
+        "duration_seconds": float(probe.get("duration") or 0.0),
+        "width": int(probe.get("width") or 0),
+        "height": int(probe.get("height") or 0),
+        "codec": probe.get("codec") or "h264",
+    }
+    local_mission = main_mod.MissionData(local_mid)
+    local_mission.data = {
+        "id": local_mid,
+        "name": f"worker_{mission_id[:8]}",
+        "status": "video_uploaded",
+        "video_path": str(local_video_path),
+        "video": video_info,
+    }
+    local_mission.save()
+
+    job = main_mod.create_job(local_mid)
+    job_id = job["id"]
+    local_mission.update({"processing_job_id": job_id, "status": "processing"})
+    progress_cb("quality", 15, time.perf_counter() - t0)
+
+    task_error: list[BaseException] = []
+
+    def _run_pipeline() -> None:
+        try:
+            main_mod.run_full_pipeline_task(
+                job_id=job_id,
+                mission_id=local_mid,
+                video_path=local_video_path,
+                video_info=video_info,
+                frame_sampling=settings["sample_fps"],
             )
-        up.raise_for_status()
-        progress_cb("quality", 15, time.perf_counter() - t0)
+        except BaseException as exc:
+            task_error.append(exc)
 
-        proc = local_client.post(
-            f"/api/v1/missions/{local_mid}/process",
-            params={"frame_sampling": settings["sample_fps"]},
-            headers=hdr,
+    worker_thread = threading.Thread(target=_run_pipeline, daemon=True)
+    worker_thread.start()
+
+    last_stage = "quality"
+    last_pct = -1
+    last_stage_change = time.perf_counter()
+    final_m: dict[str, Any] = {}
+    while True:
+        now_t = time.perf_counter()
+        if (now_t - t0) > total_timeout_s:
+            raise RuntimeError(f"[{last_stage}] Overall worker timeout exceeded ({int(total_timeout_s)}s)")
+        if (now_t - last_stage_change) > stage_timeout_s:
+            raise RuntimeError(f"[{last_stage}] Stage timed out after {int(stage_timeout_s)}s")
+
+        cur_mission = main_mod.MissionData(local_mid).data
+        cur_job = main_mod.get_job(job_id) or {}
+        pipe = build_mission_pipeline_state(
+            cur_mission,
+            job_data=cur_job,
+            reconstruction_data=cur_mission.get("reconstruction") if isinstance(cur_mission.get("reconstruction"), dict) else None,
+            lightweight_mode=False,
         )
-        proc.raise_for_status()
+        cur_mission["pipeline"] = pipe
+        st = str(pipe.get("state") or "").upper()
+        stage = str(pipe.get("current_stage") or cur_job.get("current_stage_id") or cur_job.get("stage") or "processing")
+        pct = int(pipe.get("percent") or cur_job.get("progress_percent") or 0)
+        if stage != last_stage or pct != last_pct:
+            progress_cb(stage, pct, now_t - t0)
+            if stage != last_stage:
+                last_stage_change = now_t
+            last_stage = stage
+            last_pct = pct
+        if st in ("COMPLETED", "FAILED", "CANCELLED") or (not worker_thread.is_alive() and task_error):
+            final_m = cur_mission
+            break
+        time.sleep(1.0)
 
-        last_stage = "quality"
-        last_pct = -1
-        last_stage_change = time.perf_counter()
-        final_m: dict[str, Any] = {}
-        while True:
-            now_t = time.perf_counter()
-            if (now_t - t0) > total_timeout_s:
-                raise RuntimeError(f"[{last_stage}] Overall worker timeout exceeded ({int(total_timeout_s)}s)")
-            if (now_t - last_stage_change) > stage_timeout_s:
-                raise RuntimeError(f"[{last_stage}] Stage timed out after {int(stage_timeout_s)}s")
+    worker_thread.join(timeout=5.0)
+    if task_error:
+        raise RuntimeError(f"[{last_stage}] {task_error[0]}") from task_error[0]
 
-            d = local_client.get(f"/api/v1/missions/{local_mid}", headers=hdr).json()["mission"]
-            pipe = d.get("pipeline") or {}
-            st = str(pipe.get("state") or "").upper()
-            stage = str(pipe.get("current_stage") or (d.get("processing") or {}).get("step") or "processing")
-            pct = int(pipe.get("percent") or 0)
-            if stage != last_stage or pct != last_pct:
-                progress_cb(stage, pct, now_t - t0)
-                if stage != last_stage:
-                    last_stage_change = now_t
-                last_stage = stage
-                last_pct = pct
-            if st in ("COMPLETED", "FAILED", "CANCELLED"):
-                final_m = d
-                break
-            time.sleep(2.0)
-
-        if (final_m.get("pipeline") or {}).get("state") == "FAILED":
-            err = (final_m.get("pipeline") or {}).get("error_summary") or "Local pipeline failed"
-            fstage = (final_m.get("pipeline") or {}).get("failed_stage") or "pipeline"
-            raise RuntimeError(f"[{fstage}] {err}")
+    if (final_m.get("pipeline") or {}).get("state") == "FAILED":
+        err = (final_m.get("pipeline") or {}).get("error_summary") or "Local pipeline failed"
+        fstage = (final_m.get("pipeline") or {}).get("failed_stage") or "pipeline"
+        raise RuntimeError(f"[{fstage}] {err}")
 
     if db_mod._cached_engine is not None:
         db_mod._cached_engine.dispose()
@@ -251,14 +296,17 @@ def _default_pipeline_runner(
 
     # Export bundle using export_demo_seed
     from scripts.export_demo_seed import export_mission
-    staged_dir = work_dir / "staged"
-    staged_dir.mkdir(parents=True, exist_ok=True)
-    export_mission(local_mid, staged_dir, data_dir=data_dir)
+    staged_root = work_dir / "staged"
+    staged_root.mkdir(parents=True, exist_ok=True)
+    staged_dir = export_mission(local_mid, dest_root=staged_root, data_dir=data_dir, demo_mode=False)
 
     stage_timings = {}
     for s in ((final_m.get("pipeline") or {}).get("stages") or []):
-        if s.get("id"):
+        if s.get("id") and s.get("duration_seconds") is not None:
             stage_timings[s["id"]] = s.get("duration_seconds")
+    if isinstance(final_m.get("processing"), dict) and isinstance(final_m["processing"].get("stage_timings"), dict):
+        for k, v in final_m["processing"]["stage_timings"].items():
+            stage_timings.setdefault(k, v)
     return {
         "staged_dir": staged_dir,
         "stage_timings": stage_timings,
