@@ -157,6 +157,17 @@ def _prepare_worker_video(video_path: Path, work_dir: Path, hw: dict[str, Any]) 
     return prepared_path, settings
 
 
+def compute_stage_timeouts(settings: dict[str, Any], hw: dict[str, Any]) -> tuple[float, float, float]:
+    """Compute (stage_timeout_s, recon_timeout_s, total_timeout_s) scaled by frame count and CPU/GPU."""
+    has_gpu = bool(hw.get("has_gpu") or hw.get("cuda_available"))
+    max_frames = max(1, int(settings.get("max_frames") or 20))
+    stage_timeout_s = max(30.0, float(os.getenv("WORKER_STAGE_TIMEOUT_S", "600")))
+    default_recon = max(2400.0, max_frames * (25.0 if has_gpu else 90.0))
+    recon_timeout_s = max(stage_timeout_s, float(os.getenv("WORKER_RECON_TIMEOUT_S", str(default_recon))))
+    total_timeout_s = max(recon_timeout_s + 1200.0, float(os.getenv("WORKER_TOTAL_TIMEOUT_S", "3600")))
+    return stage_timeout_s, recon_timeout_s, total_timeout_s
+
+
 def _default_pipeline_runner(
     *,
     mission_id: str,
@@ -172,8 +183,7 @@ def _default_pipeline_runner(
 
     progress_cb("video", 12, 0.5)
     prepared_video, settings = _prepare_worker_video(video_path, work_dir, hw)
-    stage_timeout_s = max(30.0, float(os.getenv("WORKER_STAGE_TIMEOUT_S", "600")))
-    total_timeout_s = max(60.0, float(os.getenv("WORKER_TOTAL_TIMEOUT_S", "1800")))
+    stage_timeout_s, recon_timeout_s, total_timeout_s = compute_stage_timeouts(settings, hw)
 
     data_dir = work_dir / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -184,6 +194,7 @@ def _default_pipeline_runner(
     os.environ["PIPELINE_MODE"] = "full"
     os.environ["COLMAP_NUM_THREADS"] = str(settings["threads"])
     os.environ["SFM_MAX_FRAMES"] = str(settings["max_frames"])
+    os.environ["RECON_MAX_FRAMES"] = str(settings["max_frames"])
 
     import backend.database as db_mod
     import backend.main as main_mod
@@ -249,15 +260,11 @@ def _default_pipeline_runner(
 
     last_stage = "quality"
     last_pct = -1
-    last_stage_change = time.perf_counter()
+    last_msg = ""
+    last_activity = time.perf_counter()
     final_m: dict[str, Any] = {}
     while True:
         now_t = time.perf_counter()
-        if (now_t - t0) > total_timeout_s:
-            raise RuntimeError(f"[{last_stage}] Overall worker timeout exceeded ({int(total_timeout_s)}s)")
-        if (now_t - last_stage_change) > stage_timeout_s:
-            raise RuntimeError(f"[{last_stage}] Stage timed out after {int(stage_timeout_s)}s")
-
         cur_mission = main_mod.MissionData(local_mid).data
         cur_job = main_mod.get_job(job_id) or {}
         pipe = build_mission_pipeline_state(
@@ -270,18 +277,26 @@ def _default_pipeline_runner(
         st = str(pipe.get("state") or "").upper()
         stage = str(pipe.get("current_stage") or cur_job.get("current_stage_id") or cur_job.get("stage") or "processing")
         pct = int(pipe.get("percent") or cur_job.get("progress_percent") or 0)
-        if stage != last_stage or pct != last_pct:
-            progress_cb(stage, pct, now_t - t0)
-            if stage != last_stage:
-                last_stage_change = now_t
+        msg = str(cur_job.get("message") or "")
+        if stage != last_stage or pct != last_pct or msg != last_msg:
+            if stage != last_stage or pct != last_pct:
+                progress_cb(stage, pct, now_t - t0)
+            last_activity = now_t
             last_stage = stage
             last_pct = pct
-        if st in ("COMPLETED", "FAILED", "CANCELLED") or (not worker_thread.is_alive() and task_error):
+            last_msg = msg
+        if st in ("COMPLETED", "FAILED", "CANCELLED") or not worker_thread.is_alive():
             final_m = cur_mission
             break
+        active_limit = recon_timeout_s if ("reconstruct" in last_stage.lower() or "sfm" in last_stage.lower()) else stage_timeout_s
+        if (now_t - t0) > total_timeout_s:
+            raise RuntimeError(f"[{last_stage}] Overall worker timeout exceeded ({int(total_timeout_s)}s)")
+        if (now_t - last_activity) > active_limit:
+            raise RuntimeError(f"[{last_stage}] Stage timed out with no progress for {int(active_limit)}s")
         time.sleep(1.0)
 
-    worker_thread.join(timeout=5.0)
+    worker_thread.join(timeout=10.0)
+    frames_dir_exists = (main_mod.MISSIONS_DIR / local_mid / "reconstruction" / "frames").is_dir()
     if task_error:
         raise RuntimeError(f"[{last_stage}] {task_error[0]}") from task_error[0]
 
@@ -311,6 +326,7 @@ def _default_pipeline_runner(
         "staged_dir": staged_dir,
         "stage_timings": stage_timings,
         "local_mission": final_m,
+        "frames_dir_exists": frames_dir_exists,
     }
 
 
