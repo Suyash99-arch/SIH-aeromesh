@@ -4335,6 +4335,50 @@ async def admin_revoke_worker_token(
         return {"success": True, "revoked": True, "id": token_id}
 
 
+@app.post("/api/v1/admin/demo-reseed")
+@app.post("/api/admin/demo-reseed")
+async def admin_demo_reseed(
+    request: Request,
+    current_user: Optional[UserRecord] = Depends(get_current_user_optional),
+):
+    """Idempotently restore bundled demo missions to COMPLETE via repository layer."""
+    _require_writable_database()
+    _require_worker_admin(request, current_user)
+    from backend.demo_seed_loader import restore_demo_missions
+    restored = restore_demo_missions(MISSIONS_DIR, DATA_DIR / "objects")
+    _missions_list_cache["timestamp"] = 0.0
+    _missions_list_cache["data"] = []
+    return {"success": True, "restored": restored}
+
+
+@app.delete("/api/v1/admin/missions/{mission_id}")
+@app.delete("/api/admin/missions/{mission_id}")
+async def admin_delete_mission(
+    mission_id: str,
+    request: Request,
+    current_user: Optional[UserRecord] = Depends(get_current_user_optional),
+):
+    """Admin-only mission deletion (DB + storage prefix cleanup)."""
+    _require_writable_database()
+    _require_worker_admin(request, current_user)
+    storage = get_storage(DATA_DIR / "objects")
+    if hasattr(storage, "delete_prefix"):
+        try:
+            storage.delete_prefix(f"missions/{mission_id}/")
+        except Exception:
+            pass
+    db_eng = get_configured_engine()
+    deleted = False
+    if db_eng is not None and check_database(db_eng):
+        with session_scope(db_eng) as sess:
+            deleted = MissionRepository(sess).delete(mission_id)
+    _missions_list_cache["timestamp"] = 0.0
+    _missions_list_cache["data"] = []
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Mission not found")
+    return {"success": True, "deleted": mission_id}
+
+
 @app.get("/api/v1/worker/jobs/next")
 @app.get("/api/worker/jobs/next")
 async def worker_claim_next_job(
@@ -4355,6 +4399,7 @@ async def worker_claim_next_job(
     if db_eng is None or not check_database(db_eng):
         raise HTTPException(status_code=503, detail="Database required for worker queue")
 
+    storage = get_storage(DATA_DIR / "objects")
     with session_scope(db_eng) as sess:
         job = claim_next_job(
             sess,
@@ -4362,11 +4407,11 @@ async def worker_claim_next_job(
             hostname=hostname,
             device=device,
             max_size_mb=max_size_mb,
+            storage=storage,
         )
     if job is None:
         return {"success": True, "job": None}
 
-    storage = get_storage(DATA_DIR / "objects")
     storage_key = job.get("video_storage_key") or ""
     if storage_key and hasattr(storage, "presign_get_url"):
         job["video_url"] = storage.presign_get_url(storage_key, expires_in=900)
@@ -4456,6 +4501,13 @@ async def worker_job_fail(mission_id: str, request: Request, payload: Dict[str, 
         release_lease(sess, mission_id, worker_id, lease_token)
     mission = MissionData(mission_id)
     if mission.data:
+        cur_status = str(mission.data.get("status") or "").lower()
+        if (
+            cur_status in ("complete", "completed", "partial")
+            or mission.data.get("is_demo") is True
+            or mission.data.get("created_by") == "demo_public"
+        ):
+            raise HTTPException(status_code=409, detail="Cannot fail an already completed or demo mission")
         mission.update({
             "status": "failed",
             "failed_stage": payload.get("failed_stage") or "pipeline",
