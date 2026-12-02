@@ -113,7 +113,23 @@ def restore_demo_missions(missions_dir: Path, objects_dir: Path | None = None) -
         payload["status"] = "complete"
         payload["error"] = None
         payload["failed_stage"] = None
+        payload["error_summary"] = None
+        payload["failure_reason"] = None
         payload["worker"] = None
+        payload["worker_lease"] = None
+        payload["lease_token"] = None
+        payload["lease_expires_at"] = None
+        payload["processing_job_id"] = None
+        payload["current_stage"] = None
+        payload["job_message"] = None
+        payload.setdefault("processing", None)
+        if not isinstance(payload.get("processing"), dict):
+            payload["processing"] = None
+        payload["pipeline"] = {
+            "state": "COMPLETED",
+            "failed_stage": None,
+            "error_summary": None,
+        }
 
         target_dir = missions_dir / mission_id
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -132,7 +148,9 @@ def restore_demo_missions(missions_dir: Path, objects_dir: Path | None = None) -
         (target_dir / "mission.json").write_text(json.dumps(payload), encoding="utf-8")
 
         if db_ready:
+            from .models import WorkerLease
             with session_scope(engine) as session:
+                session.query(WorkerLease).filter(WorkerLease.mission_id == mission_id).delete()
                 repo = MissionRepository(session)
                 if repo.get(mission_id) is None:
                     repo.create(payload)

@@ -2784,6 +2784,41 @@ def _etag_json_response(payload: Any, request: Optional[Request], max_age: int =
     )
 
 
+_LOCAL_PATH_KEYS = {
+    "video_path",
+    "report_path",
+    "mesh_path",
+    "point_cloud_path",
+    "proxy_path",
+    "local_path",
+    "frames_dir",
+    "output_dir",
+}
+_LOCAL_FS_PATH_RE = re.compile(
+    r"^(?:[A-Za-z]:[\\/]|\\\\[^\\]|/(?:Users|home|var|tmp|opt|mnt|root|srv|app|data)/)"
+)
+
+
+def _strip_local_paths(value: Any) -> Any:
+    """Recursively remove local filesystem path fields/values from public API payloads."""
+    if isinstance(value, dict):
+        cleaned: Dict[str, Any] = {}
+        for k, v in value.items():
+            if k in _LOCAL_PATH_KEYS:
+                continue
+            if isinstance(v, str) and _LOCAL_FS_PATH_RE.match(v.strip()):
+                continue
+            cleaned[k] = _strip_local_paths(v)
+        return cleaned
+    if isinstance(value, list):
+        return [
+            _strip_local_paths(item)
+            for item in value
+            if not (isinstance(item, str) and _LOCAL_FS_PATH_RE.match(item.strip()))
+        ]
+    return value
+
+
 @app.get("/api/v1/missions/{mission_id}")
 @app.get("/api/missions/{mission_id}")
 @app.get("/missions/{mission_id}")
@@ -2892,7 +2927,7 @@ async def get_mission(mission_id: str, request: Request, current_user: Optional[
 
     return _etag_json_response({
         "success": True,
-        "mission": mission_dict,
+        "mission": _strip_local_paths(mission_dict),
     }, request)
 
 
@@ -2910,7 +2945,7 @@ async def get_mission_summary_canonical(mission_id: str, current_user: Optional[
     summary = build_canonical_mission_summary(mission_id, mission.data)
     return {
         "success": True,
-        "summary": summary,
+        "summary": _strip_local_paths(summary),
     }
 
 
@@ -3212,7 +3247,7 @@ async def list_missions(
     sorted_missions = sorted(missions, key=lambda m: str(m.get("createdAt") or ""), reverse=True)
     return {
         "success": True,
-        "missions": sorted_missions
+        "missions": _strip_local_paths(sorted_missions)
     }
 
 # ============================================================
