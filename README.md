@@ -109,3 +109,12 @@ Tactical neural detection weights are located at:
 
 - **Backend Tests**: Run unit and integration tests with `pytest`.
 - **Preflight Check**: Run `python scripts/preflight.py` to verify all dependencies and paths.
+
+---
+
+## Pull-Based Local Worker (Automatic Cloud Processing)
+
+When deployed in lightweight mode on Render, uploaded videos stay in `UPLOADED_AWAITING_COMPUTE` until a local worker claims and processes them (no inbound ports required):
+1. Setup (Windows): `powershell -ExecutionPolicy Bypass -File scripts/setup_worker.ps1` (see [docs/WORKER_SETUP.md](docs/WORKER_SETUP.md) for Linux & optional CUDA `pycolmap` instructions).
+2. Start worker: `npm run worker` or `scripts\start_worker.bat` (reads `PROD_API_URL` and `WORKER_TOKEN` from `.env.worker` or environment variables).
+3. See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for usage and honest hardware/accuracy limits.

@@ -2854,13 +2854,23 @@ async def get_mission(mission_id: str, request: Request, current_user: Optional[
         logger.warning("Could not assemble canonical summary for mission %s: %s", m_id, exc)
 
     from backend.status import build_mission_pipeline_state
+    from backend.worker_queue import get_worker_fleet_status
     job_id = mission.data.get("processing_job_id")
     job_data = get_job(str(job_id)) if job_id else None
+    worker_online_val = False
+    _db_eng = get_configured_engine()
+    if _db_eng is not None and check_database(_db_eng):
+        try:
+            with session_scope(_db_eng) as _sess:
+                worker_online_val = bool(get_worker_fleet_status(_sess).get("worker_online"))
+        except Exception:
+            pass
     mission_dict["pipeline"] = build_mission_pipeline_state(
         mission.data,
         job_data=job_data,
         reconstruction_data=mission.data.get("reconstruction") if isinstance(mission.data.get("reconstruction"), dict) else None,
         lightweight_mode=is_lightweight_profile(),
+        worker_online=worker_online_val,
     )
 
     return _etag_json_response({
@@ -4203,6 +4213,388 @@ async def publish_mission_bundle(
     return {"success": True, "mission_id": mission_id, "status": "complete", "assets": assets}
 
 
+# ============================================================
+# PULL-BASED MULTI-MACHINE LOCAL WORKER API & ADMIN TOKENS
+# ============================================================
+
+def _extract_worker_token_from_request(request: Request) -> str:
+    hdr = request.headers.get("X-Worker-Token", "").strip()
+    if hdr:
+        return hdr
+    auth = request.headers.get("Authorization", "").strip()
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return ""
+
+
+def _require_worker_auth(request: Request) -> dict[str, Any]:
+    from backend.worker_queue import authenticate_worker_token
+    raw_token = _extract_worker_token_from_request(request)
+    db_eng = get_configured_engine()
+    if db_eng is not None and check_database(db_eng):
+        with session_scope(db_eng) as sess:
+            return authenticate_worker_token(raw_token, sess)
+    return authenticate_worker_token(raw_token, None)
+
+
+def _require_worker_admin(request: Request, current_user: Optional[UserRecord]) -> str:
+    import hmac as _hmac
+    admin_hdr = request.headers.get("X-Worker-Admin-Token", "").strip()
+    env_admin = os.getenv("WORKER_ADMIN_TOKEN", "").strip()
+    if env_admin and admin_hdr and _hmac.compare_digest(env_admin, admin_hdr):
+        return "worker-admin-env"
+    if current_user is not None and str(getattr(current_user, "role", "")).upper() == "ADMIN":
+        return str(current_user.email or current_user.id)
+    raise HTTPException(status_code=403, detail="Admin privileges or valid X-Worker-Admin-Token required")
+
+
+@app.post("/api/v1/admin/worker-tokens")
+@app.post("/api/admin/worker-tokens")
+async def admin_create_worker_token(
+    request: Request,
+    payload: Dict[str, Any],
+    current_user: Optional[UserRecord] = Depends(get_current_user_optional),
+):
+    """Create a named per-worker token (stored as SHA-256 hash; raw token returned once)."""
+    _require_writable_database()
+    actor = _require_worker_admin(request, current_user)
+    from backend.worker_queue import create_worker_token
+    db_eng = get_configured_engine()
+    if db_eng is None or not check_database(db_eng):
+        raise HTTPException(status_code=503, detail="Database required for worker tokens")
+    with session_scope(db_eng) as sess:
+        rec, raw_token = create_worker_token(sess, str(payload.get("name") or ""), created_by=actor)
+        return {
+            "success": True,
+            "id": rec.id,
+            "name": rec.name,
+            "token_prefix": rec.token_prefix,
+            "token": raw_token,
+            "created_at": rec.created_at.isoformat() if rec.created_at else None,
+        }
+
+
+@app.get("/api/v1/admin/worker-tokens")
+@app.get("/api/admin/worker-tokens")
+async def admin_list_worker_tokens(
+    request: Request,
+    current_user: Optional[UserRecord] = Depends(get_current_user_optional),
+):
+    """List named worker tokens (hashes and raw tokens are never returned)."""
+    actor = _require_worker_admin(request, current_user)
+    _ = actor
+    from backend.worker_queue import list_worker_tokens, get_worker_fleet_status
+    db_eng = get_configured_engine()
+    if db_eng is None or not check_database(db_eng):
+        return {"success": True, "tokens": [], "fleet": {"worker_online": False, "online_count": 0, "workers": []}}
+    with session_scope(db_eng) as sess:
+        return {
+            "success": True,
+            "tokens": list_worker_tokens(sess),
+            "fleet": get_worker_fleet_status(sess),
+        }
+
+
+@app.delete("/api/v1/admin/worker-tokens/{token_id}")
+@app.delete("/api/admin/worker-tokens/{token_id}")
+async def admin_revoke_worker_token(
+    token_id: str,
+    request: Request,
+    current_user: Optional[UserRecord] = Depends(get_current_user_optional),
+):
+    """Revoke a named worker token immediately."""
+    _require_writable_database()
+    _require_worker_admin(request, current_user)
+    from backend.worker_queue import revoke_worker_token
+    db_eng = get_configured_engine()
+    if db_eng is None or not check_database(db_eng):
+        raise HTTPException(status_code=503, detail="Database required for worker tokens")
+    with session_scope(db_eng) as sess:
+        ok = revoke_worker_token(sess, token_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Worker token not found")
+        return {"success": True, "revoked": True, "id": token_id}
+
+
+@app.get("/api/v1/worker/jobs/next")
+@app.get("/api/worker/jobs/next")
+async def worker_claim_next_job(
+    request: Request,
+    worker_id: str,
+    hostname: Optional[str] = None,
+    device: Optional[str] = None,
+    max_size_mb: Optional[float] = None,
+):
+    """Atomically claim one awaiting (or lease-expired) mission and return a short-lived presigned GET URL."""
+    _require_writable_database()
+    _require_worker_auth(request)
+    from backend.worker_queue import claim_next_job, enforce_worker_rate_limit
+    client_ip = request.client.host if request.client else "unknown"
+    enforce_worker_rate_limit(f"{worker_id}:{client_ip}")
+
+    db_eng = get_configured_engine()
+    if db_eng is None or not check_database(db_eng):
+        raise HTTPException(status_code=503, detail="Database required for worker queue")
+
+    with session_scope(db_eng) as sess:
+        job = claim_next_job(
+            sess,
+            worker_id=worker_id,
+            hostname=hostname,
+            device=device,
+            max_size_mb=max_size_mb,
+        )
+    if job is None:
+        return {"success": True, "job": None}
+
+    storage = get_storage(DATA_DIR / "objects")
+    storage_key = job.get("video_storage_key") or ""
+    if storage_key and hasattr(storage, "presign_get_url"):
+        job["video_url"] = storage.presign_get_url(storage_key, expires_in=900)
+    elif storage_key:
+        job["video_url"] = f"/api/v1/worker/jobs/{job['mission_id']}/video"
+    else:
+        job["video_url"] = f"/api/v1/worker/jobs/{job['mission_id']}/video"
+    _missions_list_cache["timestamp"] = 0.0
+    _missions_list_cache["data"] = []
+    return {"success": True, "job": job}
+
+
+@app.get("/api/v1/worker/jobs/{mission_id}/video")
+@app.get("/api/worker/jobs/{mission_id}/video")
+async def worker_download_video(mission_id: str, request: Request):
+    """Authenticated streaming video download fallback for local/non-presigned storage backends."""
+    _require_worker_auth(request)
+    mission = MissionData(mission_id)
+    if not mission.data:
+        raise HTTPException(status_code=404, detail="Mission not found")
+    video = mission.data.get("video") or {}
+    storage_key = video.get("storage_key")
+    storage = get_storage(DATA_DIR / "objects")
+    if storage_key and storage.exists(storage_key):
+        local_path = storage.local_path(storage_key) if hasattr(storage, "local_path") else None
+        if local_path and local_path.is_file():
+            return FileResponse(str(local_path), media_type="video/mp4", filename=video.get("filename") or "video.mp4")
+    v_path = mission.data.get("video_path")
+    if v_path and Path(v_path).is_file():
+        return FileResponse(v_path, media_type="video/mp4", filename=Path(v_path).name)
+    raise HTTPException(status_code=404, detail="Video file not found")
+
+
+@app.post("/api/v1/worker/jobs/{mission_id}/heartbeat")
+@app.post("/api/worker/jobs/{mission_id}/heartbeat")
+async def worker_job_heartbeat(mission_id: str, request: Request, payload: Dict[str, Any]):
+    _require_writable_database()
+    _require_worker_auth(request)
+    from backend.worker_queue import heartbeat_lease
+    db_eng = get_configured_engine()
+    with session_scope(db_eng) as sess:
+        return heartbeat_lease(
+            sess,
+            mission_id=mission_id,
+            worker_id=str(payload.get("worker_id") or ""),
+            lease_token=str(payload.get("lease_token") or ""),
+            hostname=payload.get("hostname"),
+            device=payload.get("device"),
+        )
+
+
+@app.post("/api/v1/worker/jobs/{mission_id}/progress")
+@app.post("/api/worker/jobs/{mission_id}/progress")
+async def worker_job_progress(mission_id: str, request: Request, payload: Dict[str, Any]):
+    _require_writable_database()
+    _require_worker_auth(request)
+    from backend.worker_queue import update_lease_progress
+    db_eng = get_configured_engine()
+    with session_scope(db_eng) as sess:
+        res = update_lease_progress(
+            sess,
+            mission_id=mission_id,
+            worker_id=str(payload.get("worker_id") or ""),
+            lease_token=str(payload.get("lease_token") or ""),
+            stage=str(payload.get("stage") or "processing"),
+            percent=int(payload.get("percent") or 0),
+            elapsed_sec=float(payload.get("elapsed_sec") or 0.0),
+            hostname=payload.get("hostname"),
+            device=payload.get("device"),
+            message=payload.get("message"),
+        )
+    _missions_list_cache["timestamp"] = 0.0
+    _missions_list_cache["data"] = []
+    return res
+
+
+@app.post("/api/v1/worker/jobs/{mission_id}/fail")
+@app.post("/api/worker/jobs/{mission_id}/fail")
+async def worker_job_fail(mission_id: str, request: Request, payload: Dict[str, Any]):
+    _require_writable_database()
+    _require_worker_auth(request)
+    from backend.worker_queue import release_lease
+    worker_id = str(payload.get("worker_id") or "")
+    lease_token = str(payload.get("lease_token") or "")
+    db_eng = get_configured_engine()
+    with session_scope(db_eng) as sess:
+        release_lease(sess, mission_id, worker_id, lease_token)
+    mission = MissionData(mission_id)
+    if mission.data:
+        mission.update({
+            "status": "failed",
+            "failed_stage": payload.get("failed_stage") or "pipeline",
+            "error": str(payload.get("error") or "Worker processing failed"),
+        })
+    _missions_list_cache["timestamp"] = 0.0
+    _missions_list_cache["data"] = []
+    return {"success": True, "status": "failed", "mission_id": mission_id}
+
+
+_ALLOWED_WORKER_ARTIFACT_EXTS = {".mp4", ".glb", ".ply", ".json"}
+
+
+@app.post("/api/v1/worker/jobs/{mission_id}/presign")
+@app.post("/api/worker/jobs/{mission_id}/presign")
+async def worker_job_presign(mission_id: str, request: Request, payload: Dict[str, Any]):
+    """Issue presigned PUT URLs for a claimed worker's output bundle with strict path/type/size validation."""
+    _require_writable_database()
+    _require_worker_auth(request)
+    from backend.worker_queue import _validate_lease
+    worker_id = str(payload.get("worker_id") or "")
+    lease_token = str(payload.get("lease_token") or "")
+    db_eng = get_configured_engine()
+    with session_scope(db_eng) as sess:
+        _validate_lease(sess, mission_id, worker_id, lease_token)
+
+    files = payload.get("files") or []
+    if not isinstance(files, list) or not files:
+        raise HTTPException(status_code=400, detail="files list is required")
+
+    storage = get_storage(DATA_DIR / "objects")
+    if not hasattr(storage, "presign_put_url"):
+        return {"success": True, "mode": "local", "uploads": {}}
+
+    uploads = {}
+    for item in files:
+        rel_path = str(item.get("rel_path") or "").strip().lstrip("/")
+        size_bytes = int(item.get("size_bytes") or 0)
+        ext = Path(rel_path).suffix.lower()
+        if not rel_path or ".." in rel_path or rel_path.startswith("/") or "\\" in rel_path or ext not in _ALLOWED_WORKER_ARTIFACT_EXTS:
+            raise HTTPException(status_code=400, detail=f"Invalid artifact path or extension: {rel_path}")
+        if size_bytes <= 0 or size_bytes > MAX_UPLOAD_SIZE_BYTES:
+            raise HTTPException(status_code=413, detail=f"Artifact {rel_path} exceeds size limit")
+        if ext == ".glb" and size_bytes > 6 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Published mesh GLB must be under 6 MB")
+        content_type = str(item.get("content_type") or "application/octet-stream").strip()
+        storage_key = f"missions/{mission_id}/{rel_path}"
+        uploads[rel_path] = {
+            "storage_key": storage_key,
+            "content_type": content_type,
+            "upload_url": storage.presign_put_url(storage_key, content_type=content_type),
+        }
+    return {"success": True, "mode": "s3", "uploads": uploads}
+
+
+@app.post("/api/v1/worker/jobs/{mission_id}/complete")
+@app.post("/api/worker/jobs/{mission_id}/complete")
+async def worker_job_complete(mission_id: str, request: Request, payload: Dict[str, Any]):
+    """Finalise a worker-processed mission bundle while preserving the original mission owner."""
+    _require_writable_database()
+    _require_worker_auth(request)
+    from backend.worker_queue import release_lease
+    worker_id = str(payload.get("worker_id") or "")
+    lease_token = str(payload.get("lease_token") or "")
+    db_eng = get_configured_engine()
+    with session_scope(db_eng) as sess:
+        release_lease(sess, mission_id, worker_id, lease_token)
+
+    mission = MissionData(mission_id)
+    if not mission.data:
+        raise HTTPException(status_code=404, detail="Mission not found")
+
+    # Preserve original mission owner!
+    orig_owner_id = mission.data.get("owner_id")
+    orig_created_by = mission.data.get("created_by")
+
+    metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+    detections = payload.get("detections") if isinstance(payload.get("detections"), (dict, list)) else {}
+    entry_exit = payload.get("entry_exit") if isinstance(payload.get("entry_exit"), dict) else None
+    semantic_scene = payload.get("semantic_scene") if isinstance(payload.get("semantic_scene"), dict) else None
+    recon_meta = payload.get("reconstruction_metadata") if isinstance(payload.get("reconstruction_metadata"), dict) else None
+    uploaded_assets = payload.get("uploaded_assets") if isinstance(payload.get("uploaded_assets"), dict) else {}
+    stage_timings = payload.get("stage_timings") if isinstance(payload.get("stage_timings"), dict) else {}
+    device_info = payload.get("device_info") if isinstance(payload.get("device_info"), dict) else {}
+
+    m_dir = MISSIONS_DIR / mission_id
+    m_dir.mkdir(parents=True, exist_ok=True)
+    if detections:
+        (m_dir / "detections.json").write_text(json.dumps(detections), encoding="utf-8")
+    if entry_exit:
+        (m_dir / "entry_exit.json").write_text(json.dumps(entry_exit), encoding="utf-8")
+    if semantic_scene:
+        (m_dir / "semantic_scene.json").write_text(json.dumps(semantic_scene), encoding="utf-8")
+    if recon_meta:
+        (m_dir / "reconstruction").mkdir(parents=True, exist_ok=True)
+        (m_dir / "reconstruction" / "reconstruction_metadata.json").write_text(json.dumps(recon_meta), encoding="utf-8")
+
+    storage = get_storage(DATA_DIR / "objects")
+    assets = dict(mission.data.get("assets") or {})
+    if uploaded_assets.get("mesh_key"):
+        assets["mesh_key"] = uploaded_assets["mesh_key"]
+        assets["mesh"] = f"/api/v1/missions/{mission_id}/reconstruction/mesh"
+    if uploaded_assets.get("point_cloud_key"):
+        assets["point_cloud_key"] = uploaded_assets["point_cloud_key"]
+        assets["pointCloud"] = storage.signed_url(uploaded_assets["point_cloud_key"]) if not hasattr(storage, "_path") else f"/api/v1/storage/{uploaded_assets['point_cloud_key']}"
+    if uploaded_assets.get("video_key"):
+        assets["video"] = f"/api/v1/missions/{mission_id}/video"
+        assets["video_proxy"] = f"/api/v1/missions/{mission_id}/video/proxy"
+
+    recon_payload = recon_meta or metadata.get("reconstruction") or mission.data.get("reconstruction") or {}
+    recon_is_approx = bool(
+        recon_payload.get("is_approximate")
+        or int(recon_payload.get("tier_used") or 0) in (3, 4)
+        or str(recon_payload.get("status") or "").upper() == "PARTIAL"
+    )
+    final_status = "partial" if recon_is_approx else "complete"
+
+    updates = {
+        "status": final_status,
+        "owner_id": orig_owner_id,
+        "created_by": orig_created_by,
+        "assets": assets,
+        "frames": metadata.get("frames") or mission.data.get("frames", 0),
+        "duration": metadata.get("duration") or mission.data.get("duration", "—"),
+        "detections": detections if isinstance(detections, dict) else {"detections": detections},
+        "tracks": metadata.get("tracks") or (detections.get("tracks") if isinstance(detections, dict) else []) or [],
+        "objects_3d": metadata.get("objects_3d") or (semantic_scene.get("objects_3d") if semantic_scene else []) or [],
+        "reconstruction": recon_payload,
+        "processing": {
+            "step": "completed",
+            "progress": 100,
+            "stage_timings": stage_timings,
+            "device_info": device_info,
+        },
+        "worker": {
+            "worker_id": worker_id,
+            "hostname": payload.get("hostname"),
+            "device": device_info.get("summary") or payload.get("device"),
+            "stage": "completed",
+            "progress": 100,
+        },
+        "published_from_local": True,
+    }
+    mission.update(updates, failure_stage="db_update")
+
+    if db_eng is not None and check_database(db_eng):
+        with session_scope(db_eng) as session:
+            repo = MissionRepository(session)
+            det_list = detections.get("detections", []) if isinstance(detections, dict) else (detections if isinstance(detections, list) else [])
+            trk_list = updates["tracks"] if isinstance(updates["tracks"], list) else []
+            if det_list or trk_list:
+                repo.replace_detection_results(mission_id, det_list, trk_list)
+
+    _missions_list_cache["timestamp"] = 0.0
+    _missions_list_cache["data"] = []
+    return {"success": True, "mission_id": mission_id, "status": final_status, "assets": assets}
+
+
 @app.post("/api/v1/missions/{mission_id}/upload/abort")
 @app.post("/api/missions/{mission_id}/upload/abort")
 async def abort_presigned_upload(
@@ -4917,10 +5309,20 @@ async def get_processing_status(mission_id: str):
     queue_pos = mission.get("queue_position", 1 if is_mission_queued else 0)
 
     from backend.status import build_mission_pipeline_state
+    from backend.worker_queue import get_worker_fleet_status
+    worker_online_val = False
+    _db_eng = get_configured_engine()
+    if _db_eng is not None and check_database(_db_eng):
+        try:
+            with session_scope(_db_eng) as _sess:
+                worker_online_val = bool(get_worker_fleet_status(_sess).get("worker_online"))
+        except Exception:
+            pass
     pipeline_state = build_mission_pipeline_state(
         mission.data,
         job_data=job,
         lightweight_mode=is_lightweight_profile(),
+        worker_online=worker_online_val,
     )
 
     return {
@@ -5047,8 +5449,27 @@ async def retry_mission_pipeline(mission_id: str, current_user: Optional[UserRec
     if not mission.data:
         raise HTTPException(status_code=404, detail="Mission not found")
     check_mission_access(mission_id, current_user, mission.data.get("created_by") or mission.data.get("operator"))
+    if is_lightweight_profile():
+        # In light mode, re-queue for the pull-based local worker
+        _db_eng = get_configured_engine()
+        if _db_eng is not None and check_database(_db_eng):
+            from backend.models import WorkerLease
+            with session_scope(_db_eng) as _sess:
+                stale = _sess.get(WorkerLease, mission_id)
+                if stale is not None:
+                    _sess.delete(stale)
+        mission.update({
+            "status": "video_uploaded",
+            "error": None,
+            "failed_stage": None,
+            "worker": None,
+        })
+        _missions_list_cache["timestamp"] = 0.0
+        _missions_list_cache["data"] = []
+        return {"success": True, "message": "Mission re-queued for local worker", "mission_id": mission_id}
+
     job = create_job(mission_id)
-    mission.update({"processing_job_id": job["id"], "status": "processing"})
+    mission.update({"processing_job_id": job["id"], "status": "processing", "error": None, "failed_stage": None})
     enqueue_processing_job(job["id"])
     return {"success": True, "message": "Pipeline retry enqueued", "job_id": job["id"]}
 

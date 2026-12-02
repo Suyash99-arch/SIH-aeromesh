@@ -7,6 +7,7 @@
     "dev": "npm run dev --prefix frontend",
     "dev:backend": ".\\.venv311\\Scripts\\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --workers 1",
     "dev:all": "powershell -NoProfile -Command \"Start-Process -NoNewWindow powershell -ArgumentList '-NoProfile -Command .\\.venv311\\Scripts\\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --workers 1 2>&1 | Tee-Object -FilePath backend-dev.log'; npm run dev --prefix frontend\"",
-    "lint": "npm run lint --prefix frontend"
+    "lint": "npm run lint --prefix frontend",
+    "worker": ".\\.venv\\Scripts\\python.exe scripts\\local_worker.py"
   }
 }

@@ -17,6 +17,7 @@ except ImportError:
     cv2 = None
 import numpy as np
 
+from backend.hardware import get_pycolmap_device
 from backend.pipeline_config import COLMAP_EXHAUSTIVE_MAX_FRAMES, SFM_MIN_REGISTRATION_RATIO
 from backend.pycolmap_compat import (
     build_incremental_options_compat,
@@ -792,7 +793,7 @@ def _run_pycolmap_sfm(
             num_threads=colmap_threads,
             peak_threshold=float(os.getenv("SFM_PEAK_THRESHOLD", "0.0033")),
             max_num_features=min(configured_features, feature_limit),
-            device=pycolmap.Device.cpu,
+            device=get_pycolmap_device(pycolmap),
         )
         sfm_substage_timings["feature_extraction"] = round(time.perf_counter() - t_ext0, 3)
     except Exception as exc:
@@ -827,7 +828,7 @@ def _run_pycolmap_sfm(
             num_threads=colmap_threads,
             overlap=overlap_val,
             loop_detection=loop_detection,
-            device=pycolmap.Device.cpu,
+            device=get_pycolmap_device(pycolmap),
         )
         sfm_substage_timings["feature_matching"] = round(time.perf_counter() - t_match0, 3)
     except Exception as exc:
@@ -2444,7 +2445,7 @@ def run_reconstruction_pipeline(
                     overlap=20,
                     loop_detection=True,
                     guided_matching=True,
-                    device=pycolmap.Device.cpu,
+                    device=get_pycolmap_device(pycolmap),
                 )
 
                 # Run incremental mapping with relaxed parameters

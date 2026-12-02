@@ -1,0 +1,250 @@
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+import importlib
+import json
+import os
+
+from fastapi.testclient import TestClient
+
+from backend.hardware import detect_compute_hardware, get_pycolmap_device
+from backend.models import WorkerLease, WorkerToken
+from backend.worker_queue import hash_worker_token
+import scripts.local_worker as lw
+
+
+def _setup_light_app(tmp_path, monkeypatch):
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    db_path = tmp_path / "worker_test.db"
+    monkeypatch.setenv("AEROMESH_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_path.as_posix()}")
+    monkeypatch.setenv("DEMO_SEED", "false")
+    monkeypatch.setenv("PIPELINE_ENABLED", "false")
+    monkeypatch.setenv("PIPELINE_MODE", "light")
+    monkeypatch.setenv("WORKER_ADMIN_TOKEN", "admin-boot-secret")
+    monkeypatch.delenv("WORKER_TOKEN", raising=False)
+
+    import backend.database as db_mod
+    import backend.main as main_mod
+    db_mod._cached_engine = None
+    db_mod._cached_db_url = None
+    importlib.reload(main_mod)
+    return main_mod, db_mod, data_dir
+
+
+def test_hardware_selection_with_fakes():
+    fake_torch_gpu = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True, get_device_name=lambda i: "RTX 4070"))
+    fake_pycolmap_gpu = SimpleNamespace(has_cuda=True, Device=SimpleNamespace(cpu="cpu", cuda="cuda"))
+    hw_gpu = detect_compute_hardware(torch_mod=fake_torch_gpu, pycolmap_mod=fake_pycolmap_gpu, cpu_count=16, ram_mb=32768)
+    assert hw_gpu["yolo_device"] == "cuda"
+    assert hw_gpu["depth_device"] == "cuda"
+    assert hw_gpu["sfm_device"] == "cuda"
+    assert hw_gpu["safe_threads"] == 8
+    assert get_pycolmap_device(fake_pycolmap_gpu) == "cuda"
+
+    fake_torch_cpu = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False))
+    fake_pycolmap_cpu = SimpleNamespace(has_cuda=False, Device=SimpleNamespace(cpu="cpu", cuda="cuda"))
+    hw_cpu = detect_compute_hardware(torch_mod=fake_torch_cpu, pycolmap_mod=fake_pycolmap_cpu, cpu_count=4, ram_mb=2048)
+    assert hw_cpu["yolo_device"] == "cpu"
+    assert hw_cpu["sfm_device"] == "cpu"
+    assert hw_cpu["safe_threads"] == 2
+    assert get_pycolmap_device(fake_pycolmap_cpu) == "cpu"
+
+
+def test_worker_token_lifecycle_and_jwt_rejection(tmp_path, monkeypatch):
+    main_mod, db_mod, _ = _setup_light_app(tmp_path, monkeypatch)
+    with TestClient(main_mod.app) as client:
+        # Guest JWT cannot create worker tokens or poll worker endpoints
+        guest = client.post("/api/v1/auth/guest").json()
+        guest_hdr = {"Authorization": f"Bearer {guest['access_token']}"}
+        assert client.post("/api/v1/admin/worker-tokens", json={"name": "w1"}, headers=guest_hdr).status_code == 403
+        assert client.get("/api/v1/worker/jobs/next?worker_id=w1", headers=guest_hdr).status_code == 401
+
+        # Admin bootstrap header creates a named token
+        admin_hdr = {"X-Worker-Admin-Token": "admin-boot-secret"}
+        created = client.post("/api/v1/admin/worker-tokens", json={"name": "laptop-1"}, headers=admin_hdr)
+        assert created.status_code == 200
+        tok_data = created.json()
+        raw_tok = tok_data["token"]
+        tok_id = tok_data["id"]
+
+        # DB stores only SHA-256 hash, never raw token
+        with db_mod.session_scope() as sess:
+            row = sess.get(WorkerToken, tok_id)
+            assert row is not None
+            assert row.token_hash == hash_worker_token(raw_tok)
+            assert raw_tok not in row.token_hash
+
+        # List omits raw token and hash
+        listed = client.get("/api/v1/admin/worker-tokens", headers=admin_hdr).json()
+        assert len(listed["tokens"]) == 1
+        assert "token" not in listed["tokens"][0]
+        assert "token_hash" not in listed["tokens"][0]
+
+        # Worker poll works with valid token
+        assert client.get("/api/v1/worker/jobs/next?worker_id=laptop-1", headers={"X-Worker-Token": raw_tok}).status_code == 200
+
+        # Revoke token -> immediate 401
+        assert client.delete(f"/api/v1/admin/worker-tokens/{tok_id}", headers=admin_hdr).status_code == 200
+        assert client.get("/api/v1/worker/jobs/next?worker_id=laptop-1", headers={"X-Worker-Token": raw_tok}).status_code == 401
+    if db_mod._cached_engine:
+        db_mod._cached_engine.dispose()
+
+
+def test_atomic_claim_lease_timeout_and_worker_loop_with_fake_s3(tmp_path, monkeypatch):
+    main_mod, db_mod, data_dir = _setup_light_app(tmp_path, monkeypatch)
+
+    # Fake S3 storage double
+    s3_store = {}
+
+    class FakeS3Storage:
+        def presign_get_url(self, key, expires_in=900):
+            return f"https://fake-s3.local/get/{key}"
+
+        def presign_put_url(self, key, content_type="application/octet-stream"):
+            return f"https://fake-s3.local/put/{key}"
+
+        def signed_url(self, key):
+            return f"https://fake-s3.local/get/{key}"
+
+        def exists(self, key):
+            return key in s3_store
+
+        def save_bytes(self, key, data, content_type=None):
+            s3_store[key] = data
+            return key
+
+        def total_usage_bytes(self, prefix=""):
+            return sum(len(v) for k, v in s3_store.items() if k.startswith(prefix))
+
+    monkeypatch.setattr(main_mod, "get_storage", lambda *_a, **_kw: FakeS3Storage())
+
+    with TestClient(main_mod.app) as client:
+        # Register an original user and create a mission with video metadata
+        import uuid
+        reg = client.post("/api/v1/auth/register", json={"email": f"owner_{uuid.uuid4().hex[:8]}@example.com", "password": "Password123!", "name": "Owner"}).json()
+        owner_id = reg["user"]["id"]
+        owner_hdr = {"Authorization": f"Bearer {reg['access_token']}"}
+        mid = client.post("/api/v1/missions?name=Worker+Test", headers=owner_hdr).json()["mission"]["id"]
+
+        # Simulate uploaded video on the mission
+        m_obj = main_mod.MissionData(mid)
+        m_obj.update({
+            "status": "video_uploaded",
+            "video": {"storage_key": f"missions/{mid}/original/test.mp4", "filename": "test.mp4", "size_bytes": 1024},
+        })
+        s3_store[f"missions/{mid}/original/test.mp4"] = b"fake-mp4-bytes"
+
+        # Create 2 worker tokens
+        admin_hdr = {"X-Worker-Admin-Token": "admin-boot-secret"}
+        t1 = client.post("/api/v1/admin/worker-tokens", json={"name": "worker-a"}, headers=admin_hdr).json()["token"]
+        t2 = client.post("/api/v1/admin/worker-tokens", json={"name": "worker-b"}, headers=admin_hdr).json()["token"]
+
+        # Worker A claims; Worker B gets null (atomic claim)
+        c1 = client.get("/api/v1/worker/jobs/next?worker_id=w-a&hostname=host-a", headers={"X-Worker-Token": t1}).json()
+        c2 = client.get("/api/v1/worker/jobs/next?worker_id=w-b&hostname=host-b", headers={"X-Worker-Token": t2}).json()
+        assert c1["job"] is not None and c1["job"]["mission_id"] == mid
+        assert c2["job"] is None
+
+        # Simulate Worker A crash (expire lease) -> Worker B can reclaim it
+        with db_mod.session_scope() as sess:
+            lease = sess.get(WorkerLease, mid)
+            lease.lease_expires_at = datetime.utcnow() - timedelta(seconds=10)
+
+        c2_retry = client.get("/api/v1/worker/jobs/next?worker_id=w-b&hostname=host-b", headers={"X-Worker-Token": t2}).json()
+        assert c2_retry["job"] is not None and c2_retry["job"]["mission_id"] == mid
+        lease_b = c2_retry["job"]["lease_token"]
+
+        # Heartbeat + Progress + Fail + Retry
+        assert client.post(
+            f"/api/v1/worker/jobs/{mid}/heartbeat",
+            json={"worker_id": "w-b", "lease_token": lease_b, "hostname": "host-b"},
+            headers={"X-Worker-Token": t2},
+        ).status_code == 200
+        assert client.post(
+            f"/api/v1/worker/jobs/{mid}/progress",
+            json={"worker_id": "w-b", "lease_token": lease_b, "hostname": "host-b", "stage": "reconstruction", "percent": 55, "elapsed_sec": 12.5},
+            headers={"X-Worker-Token": t2},
+        ).status_code == 200
+
+        m_prog = client.get(f"/api/v1/missions/{mid}", headers=owner_hdr).json()["mission"]
+        assert m_prog["pipeline"]["state"] == "RUNNING"
+        assert m_prog["pipeline"]["worker"]["hostname"] == "host-b"
+
+        # Presign validation: reject .exe and >6MB .glb
+        assert client.post(
+            f"/api/v1/worker/jobs/{mid}/presign",
+            json={"worker_id": "w-b", "lease_token": lease_b, "files": [{"rel_path": "evil.exe", "size_bytes": 10}]},
+            headers={"X-Worker-Token": t2},
+        ).status_code == 400
+        assert client.post(
+            f"/api/v1/worker/jobs/{mid}/presign",
+            json={"worker_id": "w-b", "lease_token": lease_b, "files": [{"rel_path": "mesh.glb", "size_bytes": 7 * 1024 * 1024}]},
+            headers={"X-Worker-Token": t2},
+        ).status_code == 413
+
+        # Fail -> Retry -> re-queued for worker
+        assert client.post(
+            f"/api/v1/worker/jobs/{mid}/fail",
+            json={"worker_id": "w-b", "lease_token": lease_b, "failed_stage": "reconstruction", "error": "boom"},
+            headers={"X-Worker-Token": t2},
+        ).status_code == 200
+        assert client.get(f"/api/v1/missions/{mid}", headers=owner_hdr).json()["mission"]["pipeline"]["state"] == "FAILED"
+        assert client.post(f"/api/v1/missions/{mid}/retry", headers=owner_hdr).status_code == 200
+
+        # Run full worker loop once with a fake pipeline & fake HTTP transport
+        def fake_pipeline(*, mission_id, video_path, work_dir, hw, progress_cb):
+            progress_cb("detection", 35, 1.0)
+            staged = work_dir / "staged"
+            (staged / "reconstruction").mkdir(parents=True, exist_ok=True)
+            (staged / "mission.json").write_text(json.dumps({"frames": 10, "duration": "00:05"}))
+            (staged / "detections.json").write_text(json.dumps({"detections": []}))
+            (staged / "reconstruction" / "reconstruction_metadata.json").write_text(
+                json.dumps({"status": "COMPLETED", "tier_used": 1, "registered_cameras": 10, "total_images": 10})
+            )
+            (staged / "reconstruction" / "dense_mesh.glb").write_bytes(b"glb-data")
+            return {"staged_dir": staged, "stage_timings": {"detection": 1.0}}
+
+        class HybridClient:
+            def get(self, url, **kw):
+                if url.startswith("https://fake-s3.local/get/"):
+                    key = url.split("/get/", 1)[1]
+                    return SimpleNamespace(status_code=200, content=s3_store[key], raise_for_status=lambda: None, iter_bytes=lambda chunk_size=1024: [s3_store[key]])
+                path = "/" + url.split("://", 1)[1].split("/", 1)[1]
+                return client.get(path, params=kw.get("params"), headers=kw.get("headers"))
+
+            def stream(self, method, url, **kw):
+                resp = self.get(url, **kw)
+                class _CM:
+                    def __enter__(self_cm): return resp
+                    def __exit__(self_cm, *a): return False
+                return _CM()
+
+            def post(self, url, **kw):
+                path = "/" + url.split("://", 1)[1].split("/", 1)[1]
+                return client.post(path, json=kw.get("json"), headers=kw.get("headers"))
+
+            def put(self, url, **kw):
+                key = url.split("/put/", 1)[1]
+                s3_store[key] = kw.get("content", b"")
+                return SimpleNamespace(status_code=200, raise_for_status=lambda: None)
+
+        did = lw.process_one_job(
+            HybridClient(),
+            api_url="http://testserver/api/v1",
+            worker_token=t1,
+            worker_id="w-a",
+            hostname="host-a",
+            hw={"summary": "YOLO=cpu, SfM=cpu"},
+            max_size_mb=500,
+            pipeline_runner=fake_pipeline,
+        )
+        assert did is True
+
+        # Verify original owner_id is preserved and mission is COMPLETED
+        final_m = client.get(f"/api/v1/missions/{mid}", headers=owner_hdr).json()["mission"]
+        assert final_m["owner_id"] == owner_id
+        assert final_m["pipeline"]["state"] == "COMPLETED"
+        assert final_m["pipeline"]["worker"]["hostname"] == "host-a"
+    if db_mod._cached_engine:
+        db_mod._cached_engine.dispose()
