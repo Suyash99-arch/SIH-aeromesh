@@ -489,3 +489,75 @@ def test_worker_adaptive_settings_and_corrupt_rejection(tmp_path, monkeypatch):
         assert False, "Expected RuntimeError for corrupt video"
     except RuntimeError as exc:
         assert "[video]" in str(exc)
+
+
+def test_presigned_upload_claim_and_worker_video_stream(tmp_path, monkeypatch):
+    main_mod, db_mod, _ = _setup_light_app(tmp_path, monkeypatch)
+    raw_bytes = b"\x00\x00\x00\x18ftypmp42" + (b"aeromesh-video-bytes-" * 200)
+    s3_store = {}
+
+    class RemoteS3NoLocalPath:
+        def create_multipart_upload(self, key, content_type="video/mp4"):
+            return "upl-1"
+
+        def presign_put_url(self, key, content_type="video/mp4", expires_in=3600):
+            return f"https://fake-b2.local/put/{key}"
+
+        def presign_get_url(self, key, expires_in=900):
+            return f"https://fake-b2.local/get/{key}"
+
+        def signed_url(self, key, expires_in=3600):
+            return f"https://fake-b2.local/get/{key}"
+
+        def head_object(self, key):
+            if key not in s3_store:
+                raise KeyError("404")
+            return {"size_bytes": len(s3_store[key]), "content_type": "video/mp4", "etag": "etag123"}
+
+        def exists(self, key):
+            return key in s3_store
+
+        def get_size(self, key):
+            return len(s3_store[key])
+
+        def get_stream(self, key, start=0, length=None, chunk_size=65536):
+            data = s3_store[key]
+            for i in range(0, len(data), chunk_size):
+                yield data[i:i + chunk_size]
+
+    monkeypatch.setattr(main_mod, "get_storage", lambda *_a, **_kw: RemoteS3NoLocalPath())
+
+    with TestClient(main_mod.app) as client:
+        admin_hdr = {"X-Worker-Admin-Token": "admin-boot-secret"}
+        wtok = client.post("/api/v1/admin/worker-tokens", json={"name": "w-stream"}, headers=admin_hdr).json()["token"]
+        guest = client.post("/api/v1/auth/guest").json()
+        ghdr = {"Authorization": f"Bearer {guest['access_token']}"}
+
+        mid = client.post("/api/v1/missions?name=Stream+Check", headers=ghdr).json()["mission"]["id"]
+        presign = client.post(
+            f"/api/v1/missions/{mid}/upload/presign",
+            json={"filename": "clip.mp4", "size_bytes": len(raw_bytes), "content_type": "video/mp4"},
+            headers=ghdr,
+        )
+        assert presign.status_code == 200
+        storage_key = presign.json()["storage_key"]
+        s3_store[storage_key] = raw_bytes
+
+        comp = client.post(
+            f"/api/v1/missions/{mid}/upload/complete",
+            json={"storage_key": storage_key, "filename": "clip.mp4", "content_type": "video/mp4"},
+            headers=ghdr,
+        )
+        assert comp.status_code == 200
+
+        claimed = client.get("/api/v1/worker/jobs/next?worker_id=w-stream", headers={"X-Worker-Token": wtok}).json()["job"]
+        assert claimed is not None
+        assert claimed["mission_id"] == mid
+        assert claimed["video_url"].startswith("https://fake-b2.local/get/")
+
+        dl = client.get(f"/api/v1/worker/jobs/{mid}/video", headers={"X-Worker-Token": wtok})
+        assert dl.status_code == 200
+        assert dl.content == raw_bytes
+
+    if db_mod._cached_engine:
+        db_mod._cached_engine.dispose()

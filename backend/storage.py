@@ -279,6 +279,13 @@ class S3ObjectStorage(ObjectStorage):
             ExpiresIn=expires_in,
         )
 
+    def presign_get_url(self, key: str, expires_in: int = 900) -> str:
+        return self.client.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": self.bucket, "Key": key},
+            ExpiresIn=expires_in,
+        )
+
     def presign_put_url(
         self, key: str, content_type: str = "video/mp4", expires_in: int = 3600
     ) -> str:
