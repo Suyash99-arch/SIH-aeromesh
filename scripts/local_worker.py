@@ -69,12 +69,19 @@ def _stream_download(
 
     total = 0
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with client.stream("GET", full_url, headers=headers, timeout=120.0) as resp:
-        resp.raise_for_status()
-        with dest.open("wb") as fh:
-            for chunk in resp.iter_bytes(chunk_size=1024 * 1024):
-                fh.write(chunk)
-                total += len(chunk)
+    try:
+        with client.stream("GET", full_url, headers=headers, timeout=120.0) as resp:
+            if resp.status_code == 404:
+                raise RuntimeError("[video] source video missing")
+            resp.raise_for_status()
+            with dest.open("wb") as fh:
+                for chunk in resp.iter_bytes(chunk_size=1024 * 1024):
+                    fh.write(chunk)
+                    total += len(chunk)
+    except httpx.HTTPStatusError as exc:
+        if exc.response is not None and exc.response.status_code == 404:
+            raise RuntimeError("[video] source video missing") from exc
+        raise
     return total
 
 

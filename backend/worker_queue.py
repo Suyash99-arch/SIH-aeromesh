@@ -198,6 +198,7 @@ def claim_next_job(
     device: str | None = None,
     max_size_mb: float | None = None,
     lease_seconds: int | None = None,
+    storage: Any = None,
 ) -> dict[str, Any] | None:
     """Atomically claim one awaiting (or expired-lease) mission for processing."""
     now = datetime.utcnow()
@@ -216,10 +217,36 @@ def claim_next_job(
 
     for m in candidates:
         payload = dict(m.payload or {})
+        # Never claim demo_public / seeded / already-published missions
+        if (
+            m.created_by == "demo_public"
+            or payload.get("is_demo") is True
+            or payload.get("created_by") == "demo_public"
+            or payload.get("owner_id") == "demo_public"
+            or payload.get("published_from_local") is True
+        ):
+            continue
+
         video = payload.get("video") if isinstance(payload.get("video"), dict) else {}
-        storage_key = video.get("storage_key") or ""
+        storage_key = str(video.get("storage_key") or "").strip()
+        video_path = str(payload.get("video_path") or "").strip()
         size_bytes = int(video.get("size_bytes") or 0)
-        if not (storage_key or payload.get("video_path") or video.get("url")):
+
+        # Verify source video actually exists in storage (or on local disk) before claiming
+        has_source = False
+        if storage_key:
+            if storage is not None and hasattr(storage, "exists"):
+                try:
+                    has_source = bool(storage.exists(storage_key))
+                except Exception:
+                    has_source = False
+            else:
+                has_source = True
+        elif video_path:
+            from pathlib import Path as _Path
+            has_source = _Path(video_path).is_file()
+
+        if not has_source:
             continue
         if max_bytes is not None and size_bytes > max_bytes:
             continue
