@@ -5,11 +5,16 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
 from scripts.export_demo_seed import export_mission
 
