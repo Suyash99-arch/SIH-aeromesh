@@ -168,6 +168,8 @@ def should_transcode(probe_info: Dict[str, Any], cv2_ok: bool) -> Tuple[bool, st
         return True, f"Long edge {max(w, h)}px > 1280px; downscaling proxy required"
     if pix_fmt and pix_fmt not in ["yuv420p", "yuvj420p"]:
         return True, f"Non-yuv420p pixel format ({pix_fmt}); normalizing to yuv420p"
+    if probe_info.get("container_ext") == ".mov":
+        return True, "MOV container detected; remuxing/normalizing to H.264 MP4"
     return False, "Video already compliant H.264 yuv420p <=1280px"
 
 def transcode_to_normalized_h264(

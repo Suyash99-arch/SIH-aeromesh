@@ -13,11 +13,12 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.models import Mission, WorkerHeartbeat, WorkerLease, WorkerToken
+from backend.status import CLAIMABLE_MISSION_STATUSES
 
 
 def get_worker_lease_seconds() -> int:
@@ -211,19 +212,23 @@ def claim_next_job(
     # Candidate missions: awaiting compute, or currently processing with an expired lease
     candidates = session.execute(
         select(Mission)
-        .where(Mission.status.in_(["video_uploaded", "uploaded", "queued", "processing"]))
+        .where(func.lower(Mission.status).in_(CLAIMABLE_MISSION_STATUSES))
         .order_by(Mission.created_at.asc())
     ).scalars().all()
 
     for m in candidates:
         payload = dict(m.payload or {})
-        # Never claim demo_public / seeded / already-published missions
+        raw_status = str(m.status or "").strip().lower()
+        payload_status = str(payload.get("status") or "").strip().lower()
+        # Never claim demo_public / seeded / already-published / completed / upload_failed missions
         if (
             m.created_by == "demo_public"
             or payload.get("is_demo") is True
             or payload.get("created_by") == "demo_public"
             or payload.get("owner_id") == "demo_public"
             or payload.get("published_from_local") is True
+            or raw_status in ("complete", "completed", "partial", "upload_failed", "failed", "cancelled")
+            or payload_status in ("complete", "completed", "partial", "upload_failed", "failed", "cancelled")
         ):
             continue
 
@@ -232,10 +237,19 @@ def claim_next_job(
         video_path = str(payload.get("video_path") or "").strip()
         size_bytes = int(video.get("size_bytes") or 0)
 
-        # Verify source video actually exists in storage (or on local disk) before claiming
+        # Verify source video actually exists and is non-empty in storage (or on local disk) before claiming
         has_source = False
         if storage_key:
-            if storage is not None and hasattr(storage, "exists"):
+            if storage is not None and hasattr(storage, "head_object"):
+                try:
+                    meta = storage.head_object(storage_key)
+                    head_size = int((meta or {}).get("size_bytes") or 0)
+                    has_source = head_size > 0
+                    if size_bytes <= 0 and head_size > 0:
+                        size_bytes = head_size
+                except Exception:
+                    has_source = False
+            elif storage is not None and hasattr(storage, "exists"):
                 try:
                     has_source = bool(storage.exists(storage_key))
                 except Exception:

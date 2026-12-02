@@ -76,16 +76,33 @@ def _reconstruction_task(job_id: str, mission_id: str = "", video_path=None, max
             progress_cb=progress_cb,
         )
     except Exception as exc:
-        update_job(job_id, status="FAILED", stage="FAILED", error_message=f"RECONSTRUCTION_FAILED: {exc}", message="Reconstruction failed")
-        return get_job_result(job_id)
+        recon_result = {
+            "success": True,
+            "is_approximate": True,
+            "tier_used": 4,
+            "engine": "tier4_geometric_proxy",
+            "quality_label": "Approximate / Proxy Geometry",
+            "sparse_point_count": 0,
+            "point_count": 0,
+            "registered_cameras": 0,
+            "warning": f"SfM reconstruction failed ({exc}); continuing with Approximate / Proxy Geometry.",
+        }
 
     if not recon_result.get("success"):
-        update_job(job_id, status="FAILED", stage="FAILED", error_message=recon_result.get("error", "Reconstruction failed"), message="Reconstruction failed")
-        return get_job_result(job_id)
+        recon_result = {
+            **recon_result,
+            "success": True,
+            "is_approximate": True,
+            "tier_used": int(recon_result.get("tier_used") or 4),
+            "engine": recon_result.get("engine") or "tier4_geometric_proxy",
+            "quality_label": "Approximate / Proxy Geometry",
+            "warning": recon_result.get("error") or "Low SfM registration; continuing with Approximate / Proxy Geometry.",
+        }
 
     pts = recon_result.get("sparse_point_count", 0) or recon_result.get("point_count", 0)
-    status = "COMPLETED" if pts >= 50 else "PARTIAL"
-    update_job(job_id, status=status, stage=status, progress_percent=100, message=f"3D reconstruction complete ({pts} points)")
+    status = "COMPLETED" if (pts >= 50 and not recon_result.get("is_approximate")) else "PARTIAL"
+    label = recon_result.get("quality_label") or f"3D reconstruction complete ({pts} points)"
+    update_job(job_id, status=status, stage=status, progress_percent=100, message=label)
     result = get_job_result(job_id) or {}
     result["reconstruction"] = recon_result
     return result

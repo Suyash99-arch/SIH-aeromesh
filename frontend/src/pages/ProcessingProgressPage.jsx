@@ -428,23 +428,43 @@ export default function ProcessingProgressPage({ mission, navigate }) {
             </div>
           </div>
 
-          <button
-            onClick={handleRetryPipeline}
-            style={{
-              background: "#ef4444",
-              color: "#fff",
-              border: "none",
-              padding: "10px 18px",
-              borderRadius: "8px",
-              fontWeight: 700,
-              fontSize: "13px",
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              transition: "background 0.2s",
-            }}
-          >
-            ↻ Retry Pipeline
-          </button>
+          {(String(mission?.status || "").toLowerCase() === "upload_failed" ||
+            String(statusData?.error_message || mission?.error || "").toLowerCase().includes("source video missing")) ? (
+            <button
+              onClick={() => navigate?.("new-mission")}
+              style={{
+                background: "#f59e0b",
+                color: "#0f172a",
+                border: "none",
+                padding: "10px 18px",
+                borderRadius: "8px",
+                fontWeight: 700,
+                fontSize: "13px",
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Upload again
+            </button>
+          ) : (
+            <button
+              onClick={handleRetryPipeline}
+              style={{
+                background: "#ef4444",
+                color: "#fff",
+                border: "none",
+                padding: "10px 18px",
+                borderRadius: "8px",
+                fontWeight: 700,
+                fontSize: "13px",
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                transition: "background 0.2s",
+              }}
+            >
+              ↻ Retry Pipeline
+            </button>
+          )}
         </div>
       )}
 

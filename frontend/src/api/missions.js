@@ -820,14 +820,17 @@ async function tryDirectPresignedUpload(missionId, file, uploadBase, onProgress,
     });
   } catch (err) {
     if (signal?.aborted) throw err;
-    return null;
+    throw new Error("Could not initialize direct upload (network or API error). Please try again.");
   }
 
   if (presignRes.status === 413 || presignRes.status === 507 || presignRes.status === 400 || presignRes.status === 403 || presignRes.status === 503) {
     const errPayload = await presignRes.json().catch(() => ({}));
     throw new Error(formatApiError(errPayload) || `Upload rejected (HTTP ${presignRes.status})`);
   }
-  if (!presignRes.ok) return null;
+  if (!presignRes.ok) {
+    const errPayload = await presignRes.json().catch(() => ({}));
+    throw new Error(formatApiError(errPayload) || `Upload initialization failed (HTTP ${presignRes.status})`);
+  }
 
   const presign = await presignRes.json().catch(() => null);
   if (!presign || presign.mode === "chunked") return null;
@@ -849,27 +852,47 @@ async function tryDirectPresignedUpload(missionId, file, uploadBase, onProgress,
   };
 
   if (presign.mode === "single_put") {
-    await putBlobWithProgress(
-      presign.upload_url,
-      file,
-      presign.content_type || file.type || "video/mp4",
-      (loaded) => emitProgress(loaded, 1, 1),
-      signal,
-    );
-    const completeRes = await apiFetch(joinApiUrl(uploadBase, `/missions/${missionId}/upload/complete`), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
-      body: JSON.stringify({
-        storage_key: presign.storage_key,
-        filename: file.name,
-        content_type: presign.content_type || file.type || "video/mp4",
-      }),
-      signal,
-    });
-    const completeData = await parseResponse(completeRes);
-    missionCache.delete(missionId);
-    await getMission(missionId);
-    return { ...completeData, status: "upload_complete" };
+    try {
+      for (let retry = 0; retry < 3; retry += 1) {
+        try {
+          await putBlobWithProgress(
+            presign.upload_url,
+            file,
+            presign.content_type || file.type || "video/mp4",
+            (loaded) => emitProgress(loaded, 1, 1, retry > 0 ? `Retrying upload (${retry + 1}/3)...` : ""),
+            signal,
+          );
+          break;
+        } catch (err) {
+          if (signal?.aborted || retry === 2) throw err;
+          await wait(1000 * (2 ** retry));
+        }
+      }
+      const completeRes = await apiFetch(joinApiUrl(uploadBase, `/missions/${missionId}/upload/complete`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({
+          storage_key: presign.storage_key,
+          filename: file.name,
+          content_type: presign.content_type || file.type || "video/mp4",
+        }),
+        signal,
+      });
+      const completeData = await parseResponse(completeRes);
+      missionCache.delete(missionId);
+      await getMission(missionId);
+      return { ...completeData, status: "upload_complete" };
+    } catch (err) {
+      await apiFetch(joinApiUrl(uploadBase, `/missions/${missionId}/upload/abort`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({
+          storage_key: presign.storage_key,
+          reason: err?.message || "Direct upload failed",
+        }),
+      }).catch(() => {});
+      throw err;
+    }
   }
 
   if (presign.mode === "multipart") {
@@ -901,6 +924,9 @@ async function tryDirectPresignedUpload(missionId, file, uploadBase, onProgress,
             await wait(1000 * (2 ** retry));
           }
         }
+        if (!partResult?.etag) {
+          throw new Error("Object storage did not expose ETag header (check bucket CORS ExposeHeaders).");
+        }
         uploadedBase += end - start;
         completedParts.push({ part_number: part.part_number, etag: partResult.etag });
         emitProgress(uploadedBase, idx + 1, parts.length);
@@ -929,6 +955,7 @@ async function tryDirectPresignedUpload(missionId, file, uploadBase, onProgress,
         body: JSON.stringify({
           storage_key: presign.storage_key,
           upload_id: presign.upload_id,
+          reason: err?.message || "Multipart upload failed or was aborted",
         }),
       }).catch(() => {});
       throw err;

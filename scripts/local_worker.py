@@ -85,6 +85,78 @@ def _stream_download(
     return total
 
 
+def compute_adaptive_worker_settings(probe: dict[str, Any], hw: dict[str, Any]) -> dict[str, Any]:
+    """Choose safe frame sampling, frame cap, and CPU threads from video duration and host hardware."""
+    duration = max(float(probe.get("duration") or 0.0), 1.0)
+    cpu_cores = max(int(hw.get("cpu_cores") or hw.get("safe_threads") or os.cpu_count() or 2), 1)
+    ram_gb = float(hw.get("ram_gb") or 8.0)
+    has_gpu = bool(hw.get("has_gpu") or hw.get("cuda_available"))
+
+    if has_gpu:
+        max_frames = 40
+        base_fps = 2.0
+    elif ram_gb < 8.0 or cpu_cores <= 4:
+        max_frames = 20
+        base_fps = 1.0
+    else:
+        max_frames = 30
+        base_fps = 1.5
+
+    if duration > 120.0:
+        sample_fps = max(0.25, round(max_frames / duration, 2))
+    elif duration > 45.0:
+        sample_fps = max(0.5, round(min(base_fps, max_frames / duration), 2))
+    else:
+        sample_fps = base_fps
+
+    threads = min(cpu_cores, 4 if ram_gb < 8.0 else 8)
+    est_seconds = round(max(15.0, (max_frames * (0.8 if has_gpu else 2.5)) + (duration * 0.4)), 1)
+    return {
+        "max_frames": max_frames,
+        "sample_fps": sample_fps,
+        "threads": threads,
+        "estimated_seconds": est_seconds,
+    }
+
+
+def _prepare_worker_video(video_path: Path, work_dir: Path, hw: dict[str, Any]) -> tuple[Path, dict[str, Any]]:
+    """Validate downloaded video with ffprobe, transcode unsupported codecs/VFR/MOV/rotated clips, and log adaptive settings."""
+    from backend.video_ingest import check_cv2_decodable, probe_video, should_transcode, transcode_to_normalized_h264
+
+    probe = probe_video(video_path)
+    if probe.get("is_corrupt"):
+        raise RuntimeError(f"[video] {probe.get('corrupt_reason') or 'Corrupt or audio-only video'}")
+    probe["container_ext"] = video_path.suffix.lower()
+
+    cv2_ok = True
+    try:
+        cv2_ok, _ = check_cv2_decodable(video_path)
+    except Exception:
+        cv2_ok = True
+
+    needs_tx, reason = should_transcode(probe, cv2_ok)
+    prepared_path = video_path
+    if needs_tx:
+        logger.info("Transcoding video (%s)...", reason)
+        prepared_path = transcode_to_normalized_h264(video_path, work_dir / "normalized_video.mp4")
+        probe = probe_video(prepared_path)
+
+    settings = compute_adaptive_worker_settings(probe, hw)
+    logger.info(
+        "Adaptive pipeline settings: %sx%s %.2ffps %.1fs codec=%s -> max_frames=%s sample_fps=%s threads=%s est=%.1fs",
+        probe.get("width"),
+        probe.get("height"),
+        float(probe.get("fps") or 0.0),
+        float(probe.get("duration") or 0.0),
+        probe.get("codec"),
+        settings["max_frames"],
+        settings["sample_fps"],
+        settings["threads"],
+        settings["estimated_seconds"],
+    )
+    return prepared_path, settings
+
+
 def _default_pipeline_runner(
     *,
     mission_id: str,
@@ -97,6 +169,11 @@ def _default_pipeline_runner(
     import importlib
     from fastapi.testclient import TestClient
 
+    progress_cb("video", 12, 0.5)
+    prepared_video, settings = _prepare_worker_video(video_path, work_dir, hw)
+    stage_timeout_s = max(30.0, float(os.getenv("WORKER_STAGE_TIMEOUT_S", "600")))
+    total_timeout_s = max(60.0, float(os.getenv("WORKER_TOTAL_TIMEOUT_S", "1800")))
+
     data_dir = work_dir / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
     os.environ["AEROMESH_DATA_DIR"] = str(data_dir)
@@ -104,7 +181,8 @@ def _default_pipeline_runner(
     os.environ["DEMO_SEED"] = "false"
     os.environ["PIPELINE_ENABLED"] = "true"
     os.environ["PIPELINE_MODE"] = "full"
-    os.environ["COLMAP_NUM_THREADS"] = str(hw.get("safe_threads", 4))
+    os.environ["COLMAP_NUM_THREADS"] = str(settings["threads"])
+    os.environ["SFM_MAX_FRAMES"] = str(settings["max_frames"])
 
     import backend.database as db_mod
     import backend.main as main_mod
@@ -119,29 +197,42 @@ def _default_pipeline_runner(
         m_resp = local_client.post(f"/api/v1/missions?name=worker_{mission_id[:8]}", headers=hdr).json()
         local_mid = (m_resp.get("mission") or m_resp)["id"]
 
-        with video_path.open("rb") as f:
+        with prepared_video.open("rb") as f:
             up = local_client.post(
                 f"/api/v1/missions/{local_mid}/upload",
-                files={"file": (video_path.name, f, "video/mp4")},
+                files={"file": (prepared_video.name, f, "video/mp4")},
                 headers=hdr,
             )
         up.raise_for_status()
-        progress_cb("quality", 10, time.perf_counter() - t0)
+        progress_cb("quality", 15, time.perf_counter() - t0)
 
-        proc = local_client.post(f"/api/v1/missions/{local_mid}/process", headers=hdr)
+        proc = local_client.post(
+            f"/api/v1/missions/{local_mid}/process",
+            params={"frame_sampling": settings["sample_fps"]},
+            headers=hdr,
+        )
         proc.raise_for_status()
 
-        last_stage = ""
+        last_stage = "quality"
         last_pct = -1
+        last_stage_change = time.perf_counter()
         final_m: dict[str, Any] = {}
-        for _ in range(900):
+        while True:
+            now_t = time.perf_counter()
+            if (now_t - t0) > total_timeout_s:
+                raise RuntimeError(f"[{last_stage}] Overall worker timeout exceeded ({int(total_timeout_s)}s)")
+            if (now_t - last_stage_change) > stage_timeout_s:
+                raise RuntimeError(f"[{last_stage}] Stage timed out after {int(stage_timeout_s)}s")
+
             d = local_client.get(f"/api/v1/missions/{local_mid}", headers=hdr).json()["mission"]
             pipe = d.get("pipeline") or {}
             st = str(pipe.get("state") or "").upper()
             stage = str(pipe.get("current_stage") or (d.get("processing") or {}).get("step") or "processing")
             pct = int(pipe.get("percent") or 0)
             if stage != last_stage or pct != last_pct:
-                progress_cb(stage, pct, time.perf_counter() - t0)
+                progress_cb(stage, pct, now_t - t0)
+                if stage != last_stage:
+                    last_stage_change = now_t
                 last_stage = stage
                 last_pct = pct
             if st in ("COMPLETED", "FAILED", "CANCELLED"):

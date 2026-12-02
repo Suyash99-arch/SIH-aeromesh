@@ -20,12 +20,18 @@ from backend.pipeline_config import SFM_MIN_REGISTRATION_RATIO
 
 class MissionStatus(str, Enum):
     NOT_RUN = "NOT_RUN"
+    UPLOAD_FAILED = "UPLOAD_FAILED"
     QUEUED = "QUEUED"
     PROCESSING = "PROCESSING"
     FAILED = "FAILED"
     INTERRUPTED = "INTERRUPTED"
     PARTIAL = "PARTIAL"
     COMPLETE = "COMPLETE"
+
+
+# Canonical DB status values shared across upload completion, worker claim, and status resolution.
+CLAIMABLE_AWAITING_STATUSES = ("video_uploaded", "uploaded", "queued")
+CLAIMABLE_MISSION_STATUSES = ("video_uploaded", "uploaded", "queued", "processing")
 
 
 class PipelineStage(str, Enum):
@@ -98,6 +104,10 @@ def resolve_mission_status(
         return MissionStatus.PROCESSING, None, None, stage_breakdown
     if raw_status == "queued":
         return MissionStatus.QUEUED, None, None, stage_breakdown
+    if raw_status == "upload_failed":
+        err_msg = mission_data.get("error") or mission_data.get("upload_error") or "Video upload failed or was aborted"
+        stage_breakdown["ingest"] = "FAILED"
+        return MissionStatus.UPLOAD_FAILED, "video", err_msg, stage_breakdown
     if raw_status in ("failed", "reconstruction_failed"):
         err_msg = mission_data.get("error") or mission_data.get("error_message") or "Processing failed"
         f_stage = mission_data.get("failed_stage") or "pipeline"
@@ -236,7 +246,7 @@ def build_mission_pipeline_state(
             state = "QUEUED"
         elif mission_status == MissionStatus.PROCESSING:
             state = "RUNNING"
-        elif mission_status in (MissionStatus.FAILED, MissionStatus.INTERRUPTED):
+        elif mission_status in (MissionStatus.FAILED, MissionStatus.INTERRUPTED, MissionStatus.UPLOAD_FAILED):
             state = "FAILED"
         elif mission_status in (MissionStatus.COMPLETE, MissionStatus.PARTIAL):
             state = "COMPLETED"
