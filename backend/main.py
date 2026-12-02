@@ -392,9 +392,13 @@ is_prod_cors = (os.getenv("ENVIRONMENT", "").lower() == "production" or
                 os.getenv("APP_ENV", "").lower() == "production" or
                 os.getenv("RENDER", "").lower() in ("true", "1") or
                 bool(os.getenv("SPACE_ID")))
-cors_origins_env = (
-    os.getenv("ALLOWED_ORIGINS", "").strip()
-    or os.getenv("CORS_ALLOWED_ORIGINS", "").strip()
+cors_origins_env = ",".join(
+    part for part in (
+        os.getenv("ALLOWED_ORIGINS", "").strip(),
+        os.getenv("CORS_ALLOWED_ORIGINS", "").strip(),
+        os.getenv("CORS_EXTRA_ORIGINS", "").strip(),
+    )
+    if part
 )
 allowed_origins_list = list(dev_origins)
 if os.getenv("SPACE_HOST"):
@@ -4070,24 +4074,67 @@ async def complete_presigned_upload(
 
     upload_id = payload.get("upload_id")
     parts = payload.get("parts") or []
-    if upload_id and parts:
-        storage.complete_multipart_upload(storage_key, str(upload_id), parts)
+    try:
+        if upload_id and parts:
+            storage.complete_multipart_upload(storage_key, str(upload_id), parts)
+        obj_meta = storage.head_object(storage_key)
+    except Exception as exc:
+        mission.update(
+            {
+                "status": "upload_failed",
+                "failed_stage": "video",
+                "error": f"Upload verification failed: {type(exc).__name__}",
+            },
+            failure_stage="db_update",
+        )
+        _missions_list_cache["timestamp"] = 0.0
+        _missions_list_cache["data"] = []
+        raise HTTPException(status_code=400, detail=f"Uploaded video could not be verified in storage: {type(exc).__name__}") from exc
 
-    obj_meta = storage.head_object(storage_key)
     size_bytes = int(obj_meta.get("size_bytes") or 0)
     if size_bytes <= 0:
         storage.delete(storage_key)
+        mission.update(
+            {
+                "status": "upload_failed",
+                "failed_stage": "video",
+                "error": "Uploaded object is empty",
+            },
+            failure_stage="db_update",
+        )
+        _missions_list_cache["timestamp"] = 0.0
+        _missions_list_cache["data"] = []
         raise HTTPException(status_code=400, detail="Uploaded object is empty")
     if size_bytes > MAX_UPLOAD_SIZE_BYTES:
         storage.delete(storage_key)
+        mission.update(
+            {
+                "status": "upload_failed",
+                "failed_stage": "video",
+                "error": f"Video exceeds the configured {MAX_UPLOAD_SIZE_BYTES // (1024 * 1024)} MB upload limit.",
+            },
+            failure_stage="db_update",
+        )
+        _missions_list_cache["timestamp"] = 0.0
+        _missions_list_cache["data"] = []
         raise HTTPException(
             status_code=413,
             detail=f"Video exceeds the configured {MAX_UPLOAD_SIZE_BYTES // (1024 * 1024)} MB upload limit.",
         )
     try:
         _enforce_upload_quota(current_user, size_bytes)
-    except HTTPException:
+    except HTTPException as exc:
         storage.delete(storage_key)
+        mission.update(
+            {
+                "status": "upload_failed",
+                "failed_stage": "video",
+                "error": str(exc.detail or "Storage quota exceeded"),
+            },
+            failure_stage="db_update",
+        )
+        _missions_list_cache["timestamp"] = 0.0
+        _missions_list_cache["data"] = []
         raise
 
     filename = sanitize_filename(str(payload.get("filename") or Path(storage_key).name))
@@ -4384,6 +4431,120 @@ async def admin_demo_reseed(
     _missions_list_cache["timestamp"] = 0.0
     _missions_list_cache["data"] = []
     return {"success": True, "restored": restored}
+
+
+@app.get("/api/v1/admin/missions/{mission_id}/diagnose")
+@app.get("/api/admin/missions/{mission_id}/diagnose")
+async def admin_diagnose_mission(
+    mission_id: str,
+    request: Request,
+    current_user: Optional[UserRecord] = Depends(get_current_user_optional),
+):
+    """Read-only admin diagnostic view for a mission's DB status, storage object, multipart uploads, and worker lease."""
+    _require_worker_admin(request, current_user)
+    from backend.models import Mission as MissionModel, WorkerLease
+    from backend.status import build_mission_pipeline_state
+
+    db_eng = get_configured_engine()
+    db_status = None
+    db_created_by = None
+    payload_data: Dict[str, Any] = {}
+    lease_info = None
+
+    if db_eng is not None and check_database(db_eng):
+        with session_scope(db_eng) as sess:
+            m_row = sess.get(MissionModel, mission_id)
+            if m_row is not None:
+                db_status = m_row.status
+                db_created_by = m_row.created_by
+                payload_data = dict(m_row.payload or {})
+            lease_row = sess.get(WorkerLease, mission_id)
+            if lease_row is not None:
+                lease_info = {
+                    "worker_id": lease_row.worker_id,
+                    "hostname": lease_row.worker_hostname,
+                    "stage": lease_row.stage,
+                    "progress": lease_row.progress,
+                    "leased_at": lease_row.leased_at.isoformat() if lease_row.leased_at else None,
+                    "lease_expires_at": lease_row.lease_expires_at.isoformat() if lease_row.lease_expires_at else None,
+                    "last_heartbeat_at": lease_row.last_heartbeat_at.isoformat() if lease_row.last_heartbeat_at else None,
+                }
+
+    if not payload_data:
+        fallback = MissionData(mission_id)
+        if not fallback.data:
+            raise HTTPException(status_code=404, detail="Mission not found")
+        payload_data = dict(fallback.data)
+        db_status = db_status or payload_data.get("status")
+        db_created_by = db_created_by or payload_data.get("created_by")
+
+    video = payload_data.get("video") if isinstance(payload_data.get("video"), dict) else {}
+    storage_key = str(video.get("storage_key") or "").strip() or None
+    storage = get_storage(DATA_DIR / "objects")
+
+    head_result: Dict[str, Any] = {"exists": False, "size_bytes": None, "etag": None, "error": None}
+    if storage_key:
+        if hasattr(storage, "head_object"):
+            try:
+                meta = storage.head_object(storage_key)
+                head_result = {
+                    "exists": True,
+                    "size_bytes": int(meta.get("size_bytes") or 0),
+                    "etag": meta.get("etag"),
+                    "error": None,
+                }
+            except Exception as exc:
+                head_result = {"exists": False, "size_bytes": None, "etag": None, "error": type(exc).__name__}
+        elif hasattr(storage, "exists"):
+            exists_flag = bool(storage.exists(storage_key))
+            head_result = {
+                "exists": exists_flag,
+                "size_bytes": int(storage.get_size(storage_key)) if exists_flag and hasattr(storage, "get_size") else None,
+                "etag": None,
+                "error": None if exists_flag else "NotFound",
+            }
+
+    incomplete_uploads: list[dict[str, Any]] = []
+    if hasattr(storage, "list_multipart_uploads"):
+        try:
+            incomplete_uploads = storage.list_multipart_uploads(prefix=f"missions/{mission_id}/")
+        except Exception:
+            incomplete_uploads = []
+
+    pipeline_state = build_mission_pipeline_state(
+        payload_data,
+        lightweight_mode=is_lightweight_profile(),
+    )
+    worker_meta = payload_data.get("worker") if isinstance(payload_data.get("worker"), dict) else None
+    safe_worker = (
+        {
+            "worker_id": worker_meta.get("worker_id"),
+            "hostname": worker_meta.get("hostname"),
+            "device": worker_meta.get("device"),
+            "leased_at": worker_meta.get("leased_at"),
+            "lease_expires_at": worker_meta.get("lease_expires_at"),
+        }
+        if worker_meta
+        else None
+    )
+
+    return {
+        "success": True,
+        "mission_id": mission_id,
+        "db_status": db_status,
+        "pipeline_state": pipeline_state.get("state"),
+        "storage_key": storage_key,
+        "head_object": head_result,
+        "incomplete_multipart_uploads": incomplete_uploads,
+        "lease": lease_info,
+        "worker": safe_worker,
+        "flags": {
+            "created_by": db_created_by,
+            "owner_id": payload_data.get("owner_id"),
+            "is_demo": bool(payload_data.get("is_demo")),
+            "published_from_local": bool(payload_data.get("published_from_local")),
+        },
+    }
 
 
 @app.delete("/api/v1/admin/missions/{mission_id}")
@@ -4716,13 +4877,30 @@ async def abort_presigned_upload(
 
     storage_key = str(payload.get("storage_key") or "").strip()
     upload_id = str(payload.get("upload_id") or "").strip()
-    if not storage_key or not storage_key.startswith(f"missions/{mission_id}/") or not upload_id:
-        raise HTTPException(status_code=400, detail="storage_key and upload_id are required")
+    if storage_key and (not storage_key.startswith(f"missions/{mission_id}/") or ".." in storage_key):
+        raise HTTPException(status_code=400, detail="Invalid storage_key for mission")
 
     storage = get_storage(DATA_DIR / "objects")
-    if hasattr(storage, "abort_multipart_upload"):
-        storage.abort_multipart_upload(storage_key, upload_id)
-    return {"success": True, "aborted": True}
+    aborted = False
+    if storage_key and upload_id and hasattr(storage, "abort_multipart_upload"):
+        try:
+            storage.abort_multipart_upload(storage_key, upload_id)
+            aborted = True
+        except Exception:
+            aborted = False
+    reason = str(payload.get("reason") or "Video upload failed or was aborted before completion")
+    mission.update(
+        {
+            "status": "upload_failed",
+            "failed_stage": "video",
+            "error": reason,
+            "upload_error": reason,
+        },
+        failure_stage="db_update",
+    )
+    _missions_list_cache["timestamp"] = 0.0
+    _missions_list_cache["data"] = []
+    return {"success": True, "aborted": aborted, "status": "upload_failed"}
 
 
 @app.get("/api/v1/storage")

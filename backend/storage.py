@@ -344,6 +344,21 @@ class S3ObjectStorage(ObjectStorage):
             UploadId=upload_id,
         )
 
+    def list_multipart_uploads(self, prefix: str = "") -> list[dict]:
+        kwargs = {"Bucket": self.bucket}
+        if prefix:
+            kwargs["Prefix"] = prefix
+        resp = self.client.list_multipart_uploads(**kwargs)
+        uploads = resp.get("Uploads") or []
+        return [
+            {
+                "key": str(u.get("Key") or ""),
+                "upload_id": str(u.get("UploadId") or ""),
+                "initiated": u["Initiated"].isoformat() if u.get("Initiated") else None,
+            }
+            for u in uploads
+        ]
+
     def head_object(self, key: str) -> dict:
         resp = self.client.head_object(Bucket=self.bucket, Key=key)
         return {
