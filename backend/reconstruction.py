@@ -133,12 +133,12 @@ def _reconstruction_frame_limit(max_frames: int, reconstruction_quality: Optiona
     if str(reconstruction_quality or "").strip().lower() == "preview":
         frame_limit = min(frame_limit, 24)
 
-    configured_limit = os.getenv("RECON_MAX_FRAMES", "").strip()
+    configured_limit = os.getenv("RECON_MAX_FRAMES", "").strip() or os.getenv("SFM_MAX_FRAMES", "").strip()
     if configured_limit:
         try:
             frame_limit = min(frame_limit, max(1, int(configured_limit)))
         except ValueError:
-            logger.warning("Ignoring invalid RECON_MAX_FRAMES=%r", configured_limit)
+            logger.warning("Ignoring invalid RECON_MAX_FRAMES/SFM_MAX_FRAMES=%r", configured_limit)
     return frame_limit
 
 

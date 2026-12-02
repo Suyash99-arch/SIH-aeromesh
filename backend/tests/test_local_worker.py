@@ -586,6 +586,8 @@ def test_embedded_worker_runner_accepts_video_over_5mb(tmp_path, monkeypatch):
     })
     monkeypatch.setattr(vi, "check_cv2_decodable", lambda _p: (True, ""))
     monkeypatch.setenv("SECRET_KEY", "ci-secret-key-testing-environment-purposes-only-32bytes")
+    monkeypatch.setenv("RECON_MAX_FRAMES", "")
+    monkeypatch.setenv("SFM_MAX_FRAMES", "")
 
     def fake_run_full_pipeline_task(*, job_id, mission_id, video_path, video_info, **_kwargs):
         assert video_path.stat().st_size > 5 * 1024 * 1024
@@ -624,3 +626,75 @@ def test_embedded_worker_runner_accepts_video_over_5mb(tmp_path, monkeypatch):
     )
     assert res["local_mission"]["pipeline"]["state"] == "COMPLETED"
     assert Path(res["staged_dir"]).is_dir()
+
+
+def test_slow_reconstruction_stage_completes_and_frames_dir_exists(tmp_path, monkeypatch):
+    import importlib
+    import time
+    from pathlib import Path
+    import backend.main as main_mod
+    import backend.video_ingest as vi
+    import scripts.local_worker as lw
+
+    st, rt, tt = lw.compute_stage_timeouts({"max_frames": 20}, {"has_gpu": False})
+    assert rt >= 2400.0
+    assert tt >= rt + 1200.0
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"0" * 4096)
+
+    monkeypatch.setattr(vi, "probe_video", lambda _p: {
+        "is_corrupt": False, "codec": "h264", "pix_fmt": "yuv420p",
+        "is_hevc": False, "is_vfr": False, "rotation": 0,
+        "width": 1280, "height": 720, "fps": 30.0, "duration": 10.0,
+    })
+    monkeypatch.setattr(vi, "check_cv2_decodable", lambda _p: (True, ""))
+    monkeypatch.setenv("SECRET_KEY", "ci-secret-key-testing-environment-purposes-only-32bytes")
+    monkeypatch.setenv("RECON_MAX_FRAMES", "")
+    monkeypatch.setenv("SFM_MAX_FRAMES", "")
+    monkeypatch.setenv("WORKER_STAGE_TIMEOUT_S", "0.5")
+    monkeypatch.setenv("WORKER_RECON_TIMEOUT_S", "10")
+    monkeypatch.setenv("WORKER_TOTAL_TIMEOUT_S", "30")
+
+    def slow_recon_pipeline(*, job_id, mission_id, video_path, video_info, **_kwargs):
+        frames_dir = main_mod.MISSIONS_DIR / mission_id / "reconstruction" / "frames"
+        frames_dir.mkdir(parents=True, exist_ok=True)
+        (frames_dir / "frame_00000.jpg").write_bytes(b"jpg")
+        proxy_dir = main_mod.MISSIONS_DIR / mission_id / "proxy"
+        proxy_dir.mkdir(parents=True, exist_ok=True)
+        (proxy_dir / "video_proxy.mp4").write_bytes(b"proxy-ok")
+
+        main_mod.update_job(job_id, status="PROCESSING", stage="RECONSTRUCTING", current_stage_id="reconstruction", progress_percent=68, message="SfM running")
+        time.sleep(1.6)  # Exceeds 0.5s WORKER_STAGE_TIMEOUT_S, but well within WORKER_RECON_TIMEOUT_S
+        m = main_mod.MissionData(mission_id)
+        m.update({
+            "status": "complete",
+            "detection": {"total_detections": 1},
+            "reconstruction": {"registered_cameras": 10, "sparse_point_count": 200},
+            "processing": {"stage_timings": {"stage_5_pycolmap_sfm_mesh": 1.6}},
+        })
+        main_mod.update_job(job_id, status="COMPLETED", stage="COMPLETED", progress_percent=100)
+        return {"success": True}
+
+    real_reload = importlib.reload
+
+    def fake_reload(mod):
+        reloaded = real_reload(mod)
+        if mod is main_mod:
+            reloaded.run_full_pipeline_task = slow_recon_pipeline
+        return reloaded
+
+    monkeypatch.setattr(importlib, "reload", fake_reload)
+
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    res = lw._default_pipeline_runner(
+        mission_id="slow-recon-mission",
+        video_path=clip,
+        work_dir=work_dir,
+        hw={"cpu_cores": 4, "ram_gb": 16.0, "has_gpu": False, "safe_threads": 3},
+        progress_cb=lambda *_a: None,
+    )
+    assert res["local_mission"]["pipeline"]["state"] == "COMPLETED"
+    assert res["frames_dir_exists"] is True
+    assert res["stage_timings"].get("stage_5_pycolmap_sfm_mesh") == 1.6
