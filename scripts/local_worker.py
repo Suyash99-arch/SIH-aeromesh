@@ -354,6 +354,109 @@ def _collect_upload_files(staged_dir: Path) -> list[dict[str, Any]]:
     return files
 
 
+def _raise_for_status_with_body(resp: httpx.Response, context: str) -> None:
+    """Log response body on any 4xx/5xx error so the real server validation reason is visible."""
+    if resp.status_code >= 400:
+        body = (resp.text or "")[:500]
+        logger.error("%s failed with HTTP %s: %s", context, resp.status_code, body)
+        raise RuntimeError(f"{context} failed (HTTP {resp.status_code}): {body}")
+
+
+def _pending_publish_dir(mission_id: str) -> Path:
+    root = Path(os.getenv("WORKER_PENDING_DIR", str(Path(_REPO_ROOT) / "data" / "worker_pending_publish")))
+    return root / mission_id
+
+
+def _save_pending_bundle(mission_id: str, staged_dir: Path, stage_timings: dict[str, Any]) -> Path:
+    import shutil
+    p_dir = _pending_publish_dir(mission_id)
+    staged_dst = p_dir / "staged"
+    if staged_dst.exists():
+        shutil.rmtree(staged_dst, ignore_errors=True)
+    p_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(staged_dir, staged_dst)
+    (p_dir / "stage_timings.json").write_text(json.dumps(stage_timings or {}), encoding="utf-8")
+    return p_dir
+
+
+def _publish_bundle(
+    client: httpx.Client,
+    *,
+    api_base: str,
+    mission_id: str,
+    worker_id: str,
+    lease_token: str,
+    hostname: str,
+    hw: dict[str, Any],
+    headers: dict[str, str],
+    staged_dir: Path,
+    stage_timings: dict[str, Any],
+) -> None:
+    metadata = _read_json_if_exists(staged_dir / "mission.json") or {}
+    detections = _read_json_if_exists(staged_dir / "detections.json") or {}
+    entry_exit = _read_json_if_exists(staged_dir / "entry_exit.json")
+    semantic_scene = _read_json_if_exists(staged_dir / "semantic_scene.json")
+    recon_meta = _read_json_if_exists(staged_dir / "reconstruction" / "reconstruction_metadata.json")
+
+    upload_files = _collect_upload_files(staged_dir)
+    uploaded_assets: dict[str, Any] = {}
+    if upload_files:
+        presign_res = client.post(
+            f"{api_base}/worker/jobs/{mission_id}/presign",
+            json={
+                "worker_id": worker_id,
+                "lease_token": lease_token,
+                "files": [
+                    {"rel_path": f["rel_path"], "size_bytes": f["size_bytes"], "content_type": f["content_type"]}
+                    for f in upload_files
+                ],
+            },
+            headers=headers,
+            timeout=30.0,
+        )
+        _raise_for_status_with_body(presign_res, "presign")
+        uploads = presign_res.json().get("uploads") or {}
+        for f in upload_files:
+            rel = f["rel_path"]
+            info = uploads.get(rel)
+            if info and info.get("upload_url"):
+                put_res = client.put(
+                    info["upload_url"],
+                    content=f["path"].read_bytes(),
+                    headers={"Content-Type": f["content_type"]},
+                    timeout=120.0,
+                )
+                _raise_for_status_with_body(put_res, f"upload({rel})")
+                skey = info["storage_key"]
+                if rel.endswith(".glb"):
+                    uploaded_assets["mesh_key"] = skey
+                elif rel.endswith("point_cloud.ply"):
+                    uploaded_assets["point_cloud_key"] = skey
+                elif rel.endswith(".mp4"):
+                    uploaded_assets["video_key"] = skey
+                    uploaded_assets["video_size_bytes"] = f["size_bytes"]
+
+    comp_res = client.post(
+        f"{api_base}/worker/jobs/{mission_id}/complete",
+        json={
+            "worker_id": worker_id,
+            "lease_token": lease_token,
+            "hostname": hostname,
+            "device_info": hw,
+            "stage_timings": stage_timings,
+            "metadata": metadata,
+            "detections": detections,
+            "entry_exit": entry_exit,
+            "semantic_scene": semantic_scene,
+            "reconstruction_metadata": recon_meta,
+            "uploaded_assets": uploaded_assets,
+        },
+        headers=headers,
+        timeout=30.0,
+    )
+    _raise_for_status_with_body(comp_res, "complete")
+
+
 def _read_json_if_exists(path: Path) -> Any:
     if path.is_file():
         return json.loads(path.read_text(encoding="utf-8"))
@@ -414,6 +517,31 @@ def process_one_job(
     t_start = time.perf_counter()
 
     try:
+        import shutil
+        pending_dir = _pending_publish_dir(mission_id)
+        pending_staged = pending_dir / "staged"
+        if (pending_staged / "mission.json").is_file():
+            logger.info("Found preserved local bundle at %s; retrying publish without re-running pipeline.", pending_dir)
+            stage_timings = _read_json_if_exists(pending_dir / "stage_timings.json") or {}
+            try:
+                _publish_bundle(
+                    client,
+                    api_base=api_base,
+                    mission_id=mission_id,
+                    worker_id=worker_id,
+                    lease_token=lease_token,
+                    hostname=hostname,
+                    hw=hw,
+                    headers=headers,
+                    staged_dir=pending_staged,
+                    stage_timings=stage_timings,
+                )
+                shutil.rmtree(pending_dir, ignore_errors=True)
+                logger.info("Completed mission %s from preserved bundle in %.1fs", mission_id, time.perf_counter() - t_start)
+                return True
+            except Exception as pub_exc:
+                raise RuntimeError(f"[publish] {pub_exc} (local bundle preserved at {pending_dir})") from pub_exc
+
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             work_dir = Path(tmp)
             vid_name = job.get("video_filename") or "video.mp4"
@@ -450,69 +578,25 @@ def process_one_job(
 
             staged_dir = Path(run_out["staged_dir"])
             stage_timings = run_out.get("stage_timings") or {}
-            metadata = _read_json_if_exists(staged_dir / "mission.json") or {}
-            detections = _read_json_if_exists(staged_dir / "detections.json") or {}
-            entry_exit = _read_json_if_exists(staged_dir / "entry_exit.json")
-            semantic_scene = _read_json_if_exists(staged_dir / "semantic_scene.json")
-            recon_meta = _read_json_if_exists(staged_dir / "reconstruction" / "reconstruction_metadata.json")
-
-            upload_files = _collect_upload_files(staged_dir)
-            uploaded_assets: dict[str, Any] = {}
-            if upload_files:
-                presign_res = client.post(
-                    f"{api_base}/worker/jobs/{mission_id}/presign",
-                    json={
-                        "worker_id": worker_id,
-                        "lease_token": lease_token,
-                        "files": [
-                            {"rel_path": f["rel_path"], "size_bytes": f["size_bytes"], "content_type": f["content_type"]}
-                            for f in upload_files
-                        ],
-                    },
+            preserved_dir = _save_pending_bundle(mission_id, staged_dir, stage_timings)
+            try:
+                _publish_bundle(
+                    client,
+                    api_base=api_base,
+                    mission_id=mission_id,
+                    worker_id=worker_id,
+                    lease_token=lease_token,
+                    hostname=hostname,
+                    hw=hw,
                     headers=headers,
-                    timeout=30.0,
+                    staged_dir=preserved_dir / "staged",
+                    stage_timings=stage_timings,
                 )
-                presign_res.raise_for_status()
-                uploads = presign_res.json().get("uploads") or {}
-                for f in upload_files:
-                    rel = f["rel_path"]
-                    info = uploads.get(rel)
-                    if info and info.get("upload_url"):
-                        put_res = client.put(
-                            info["upload_url"],
-                            content=f["path"].read_bytes(),
-                            headers={"Content-Type": f["content_type"]},
-                            timeout=120.0,
-                        )
-                        put_res.raise_for_status()
-                        skey = info["storage_key"]
-                        if rel.endswith(".glb"):
-                            uploaded_assets["mesh_key"] = skey
-                        elif rel.endswith("point_cloud.ply"):
-                            uploaded_assets["point_cloud_key"] = skey
-                        elif rel.endswith(".mp4"):
-                            uploaded_assets["video_key"] = skey
-                            uploaded_assets["video_size_bytes"] = f["size_bytes"]
+            except Exception as pub_exc:
+                logger.error("Publish failed; local bundle preserved at %s", preserved_dir)
+                raise RuntimeError(f"[publish] {pub_exc} (local bundle preserved at {preserved_dir})") from pub_exc
 
-            comp_res = client.post(
-                f"{api_base}/worker/jobs/{mission_id}/complete",
-                json={
-                    "worker_id": worker_id,
-                    "lease_token": lease_token,
-                    "hostname": hostname,
-                    "device_info": hw,
-                    "stage_timings": stage_timings,
-                    "metadata": metadata,
-                    "detections": detections,
-                    "entry_exit": entry_exit,
-                    "semantic_scene": semantic_scene,
-                    "reconstruction_metadata": recon_meta,
-                    "uploaded_assets": uploaded_assets,
-                },
-                headers=headers,
-                timeout=30.0,
-            )
-            comp_res.raise_for_status()
+            shutil.rmtree(preserved_dir, ignore_errors=True)
             logger.info("Completed mission %s in %.1fs", mission_id, time.perf_counter() - t_start)
             return True
     except Exception as exc:

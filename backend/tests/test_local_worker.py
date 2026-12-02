@@ -698,3 +698,112 @@ def test_slow_reconstruction_stage_completes_and_frames_dir_exists(tmp_path, mon
     assert res["local_mission"]["pipeline"]["state"] == "COMPLETED"
     assert res["frames_dir_exists"] is True
     assert res["stage_timings"].get("stage_5_pycolmap_sfm_mesh") == 1.6
+
+
+def test_claim_presign_publish_jpg_and_retry_without_rerun(tmp_path, monkeypatch):
+    import httpx
+    import scripts.local_worker as lw
+
+    main_mod, db_mod, _ = _setup_light_app(tmp_path, monkeypatch)
+    s3_store = {}
+    pending_root = tmp_path / "pending_publish"
+    monkeypatch.setenv("WORKER_PENDING_DIR", str(pending_root))
+
+    class FakeB2Storage:
+        def presign_put_url(self, key, content_type="application/octet-stream", expires_in=3600):
+            return f"https://fake-b2.local/put/{key}"
+
+        def presign_get_url(self, key, expires_in=900):
+            return f"https://fake-b2.local/get/{key}"
+
+        def signed_url(self, key, expires_in=3600):
+            return f"https://fake-b2.local/get/{key}"
+
+        def head_object(self, key):
+            if key not in s3_store:
+                raise KeyError("404")
+            return {"size_bytes": len(s3_store[key]), "content_type": "application/octet-stream", "etag": "e1"}
+
+        def exists(self, key):
+            return key in s3_store
+
+        def get_size(self, key):
+            return len(s3_store[key])
+
+    monkeypatch.setattr(main_mod, "get_storage", lambda *_a, **_kw: FakeB2Storage())
+
+    with TestClient(main_mod.app) as client:
+        admin_hdr = {"X-Worker-Admin-Token": "admin-boot-secret"}
+        wtok = client.post("/api/v1/admin/worker-tokens", json={"name": "w-pub"}, headers=admin_hdr).json()["token"]
+        guest = client.post("/api/v1/auth/guest").json()
+        ghdr = {"Authorization": f"Bearer {guest['access_token']}"}
+
+        mid = client.post("/api/v1/missions?name=Publish+Bundle", headers=ghdr).json()["mission"]["id"]
+        src_key = f"missions/{mid}/original/clip.mp4"
+        s3_store[src_key] = b"0" * 1024
+        comp_up = client.post(
+            f"/api/v1/missions/{mid}/upload/complete",
+            json={"storage_key": src_key, "filename": "clip.mp4"},
+            headers=ghdr,
+        )
+        assert comp_up.status_code == 200
+
+        run_count = {"n": 0}
+
+        def fake_runner(*, mission_id, video_path, work_dir, hw, progress_cb):
+            run_count["n"] += 1
+            staged = work_dir / "staged"
+            (staged / "proxy").mkdir(parents=True, exist_ok=True)
+            (staged / "damage_frames").mkdir(parents=True, exist_ok=True)
+            (staged / "reconstruction" / "model").mkdir(parents=True, exist_ok=True)
+            (staged / "mission.json").write_text(json.dumps({"id": mission_id, "frames": 20, "duration": "00:10"}), encoding="utf-8")
+            (staged / "detections.json").write_text(json.dumps({"total_detections": 3, "detections": [{"id": 1}, {"id": 2}, {"id": 3}], "tracks": []}), encoding="utf-8")
+            (staged / "semantic_scene.json").write_text(json.dumps({"objects_3d": [{"id": "o1"}]}), encoding="utf-8")
+            (staged / "reconstruction" / "reconstruction_metadata.json").write_text(json.dumps({"total_images": 10, "registered_cameras": 10, "sparse_point_count": 200, "mesh_faces": 100}), encoding="utf-8")
+            (staged / "proxy" / "video_proxy.mp4").write_bytes(b"proxy-mp4")
+            (staged / "damage_frames" / "damage_00000.jpg").write_bytes(b"jpg-bytes")
+            (staged / "reconstruction" / "model" / "mesh.glb").write_bytes(b"glb-bytes")
+            return {"staged_dir": staged, "stage_timings": {"stage_1_video_validation": 0.5}}
+
+        # First attempt: fail B2 PUT once to verify bundle is preserved and retry skips pipeline
+        fail_put = {"active": True}
+
+        def fake_transport(request: httpx.Request) -> httpx.Response:
+            u = str(request.url)
+            if u.startswith("https://fake-b2.local/get/"):
+                return httpx.Response(200, content=s3_store[src_key])
+            if u.startswith("https://fake-b2.local/put/"):
+                if fail_put["active"]:
+                    return httpx.Response(503, text="simulated B2 outage")
+                key = u.split("https://fake-b2.local/put/", 1)[1]
+                s3_store[key] = request.content
+                return httpx.Response(200, headers={"ETag": '"etag1"'})
+            r = client.request(request.method, request.url.path + (f"?{request.url.query.decode()}" if request.url.query else ""), content=request.content, headers=dict(request.headers))
+            return httpx.Response(r.status_code, content=r.content, headers=dict(r.headers))
+
+        hw = {"summary": "CPU", "cpu_cores": 4, "ram_gb": 16.0, "has_gpu": False}
+        with httpx.Client(transport=httpx.MockTransport(fake_transport)) as hc:
+            ok1 = lw.process_one_job(hc, api_url="http://testserver/api/v1", worker_token=wtok, worker_id="w-pub", hostname="host", hw=hw, max_size_mb=500, pipeline_runner=fake_runner)
+            assert ok1 is True
+            assert (pending_root / mid / "staged" / "mission.json").is_file()
+            assert run_count["n"] == 1
+            assert client.get(f"/api/v1/missions/{mid}", headers=ghdr).json()["mission"]["status"] == "FAILED"
+
+            # Retry mission -> worker publishes from preserved bundle without re-running pipeline
+            retry_res = client.post(f"/api/v1/missions/{mid}/retry", headers=ghdr)
+            assert retry_res.status_code == 200
+            fail_put["active"] = False
+
+            ok2 = lw.process_one_job(hc, api_url="http://testserver/api/v1", worker_token=wtok, worker_id="w-pub", hostname="host", hw=hw, max_size_mb=500, pipeline_runner=fake_runner)
+            assert ok2 is True
+            assert run_count["n"] == 1
+            assert not (pending_root / mid).exists()
+
+        final_m = client.get(f"/api/v1/missions/{mid}", headers=ghdr).json()["mission"]
+        assert final_m["status"] == "COMPLETE"
+        assert final_m["assets"]["video"]
+        assert final_m["assets"]["mesh_key"].endswith("mesh.glb")
+        assert final_m["detection"]["total_detections"] == 3
+
+    if db_mod._cached_engine:
+        db_mod._cached_engine.dispose()
