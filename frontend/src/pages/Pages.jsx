@@ -246,9 +246,21 @@ export function OverviewPage({ mission, navigate, notice, updateMission }) {
     return () => { mounted = false; };
   }, []);
 
+  const hasDetections = Number(
+    safeMission?.detection?.total_detections ??
+    safeMission?.detections?.total_detections ??
+    (Array.isArray(safeMission?.detections) ? safeMission.detections.length : 0) ??
+    (Array.isArray(safeMission?.objects_3d) ? safeMission.objects_3d.length : 0) ??
+    0
+  ) > 0;
+
   const handleRerunDetection = async () => {
     const mId = safeMission?.id || safeMission?._id;
     if (!mId) return;
+    if (!hasDetections) {
+      if (notice) notice("Run the full pipeline first — no detections exist yet to re-run.", "warning");
+      return;
+    }
     try {
       setIsRerunningDet(true);
       if (notice) notice(t("missionCommand.rerunning"));
@@ -258,7 +270,10 @@ export function OverviewPage({ mission, navigate, notice, updateMission }) {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || `HTTP ${res.status}`);
+        const msg = res.status === 400
+          ? (err.detail || "Cannot re-run detection before initial detections exist.")
+          : (err.detail || `HTTP ${res.status}`);
+        throw new Error(msg);
       }
       if (notice) notice(t("missionCommand.rerunTriggered"));
       const sumRes = await apiFetch(`/missions/${mId}/summary`);
@@ -322,7 +337,8 @@ export function OverviewPage({ mission, navigate, notice, updateMission }) {
             variant="secondary"
             icon="RotateCw"
             id="rerun-detection-btn"
-            disabled={isRerunningDet || isProcessing}
+            disabled={!hasDetections || isRerunningDet || isProcessing}
+            title={!hasDetections ? "Run the full pipeline first — no detections exist yet" : t("missionCommand.rerunDetection")}
             onClick={handleRerunDetection}
             style={{ fontSize: "12px", padding: "6px 12px" }}
           >
@@ -562,12 +578,21 @@ export function OverviewPage({ mission, navigate, notice, updateMission }) {
               {pipelineState.requestId ? ` (request_id: ${pipelineState.requestId})` : ""}
             </div>
             <div style={{ display: "flex", gap: "8px", marginTop: "10px" }}>
-              <Button variant="primary" onClick={() => navigate("pipeline")} style={{ fontSize: "12px", padding: "6px 12px" }}>
-                Retry Full Pipeline
-              </Button>
-              <Button variant="secondary" onClick={handleRerunDetection} disabled={isRerunningDet} style={{ fontSize: "12px", padding: "6px 12px" }}>
-                Re-run detection only
-              </Button>
+              {(String(safeMission?.status || "").toLowerCase() === "upload_failed" ||
+                String(pipelineState.errorSummary || failureMessage || "").toLowerCase().includes("source video missing")) ? (
+                <Button variant="primary" onClick={() => navigate("new-mission")} style={{ fontSize: "12px", padding: "6px 12px" }}>
+                  Upload again
+                </Button>
+              ) : (
+                <Button variant="primary" onClick={() => navigate("pipeline")} style={{ fontSize: "12px", padding: "6px 12px" }}>
+                  Retry Full Pipeline
+                </Button>
+              )}
+              {hasDetections && (
+                <Button variant="secondary" onClick={handleRerunDetection} disabled={isRerunningDet} style={{ fontSize: "12px", padding: "6px 12px" }}>
+                  Re-run detection only
+                </Button>
+              )}
             </div>
           </div>
         ) : pipelineState.isRunning || pipelineState.isQueued ? (
@@ -878,9 +903,29 @@ export function MissionsPage({ mission, setMission, navigate, notice, onCreateMi
                   <small>{t("missionCommand.fusedObjects")}</small>
                 </span>
                 <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                  <Status tone={m.status === "failed" ? "critical" : isProcessing ? "info" : "success"}>
-                    {statusText}
+                  <Status tone={m.status === "failed" || m.status === "upload_failed" ? "critical" : isProcessing ? "info" : "success"}>
+                    {m.status === "upload_failed" ? "UPLOAD FAILED" : statusText}
                   </Status>
+                  {(m.status === "upload_failed" || String(m.error || "").toLowerCase().includes("source video missing")) && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMission?.(m);
+                        navigate("new-mission");
+                      }}
+                      style={{
+                        background: "rgba(245, 158, 11, 0.18)",
+                        border: "1px solid rgba(245, 158, 11, 0.45)",
+                        color: "#fbbf24",
+                        borderRadius: "6px",
+                        padding: "4px 8px",
+                        fontSize: "12px",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Upload again
+                    </button>
+                  )}
                   <button
                     onClick={(e) => {
                       e.stopPropagation();

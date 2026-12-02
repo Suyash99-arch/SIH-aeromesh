@@ -1659,8 +1659,10 @@ export default function ReconstructionViewer({
   }, []);
 
   const handleContextRestored = useCallback(() => {
-    console.info("[ReconstructionViewer] WebGL Context Restored - recovering active WebGL context.");
+    console.info("[ReconstructionViewer] WebGL Context Restored - rebuilding 3D scene.");
+    bufferCache.clear();
     setContextUnavailable(false);
+    setViewerEpoch((e) => e + 1);
   }, []);
 
   const handleReloadViewer = useCallback(() => {
@@ -1868,6 +1870,13 @@ export default function ReconstructionViewer({
     color: "#38d7ff",
   };
 
+  const meshFaceCount = Number(
+    mission?.reconstruction?.mesh_faces ?? reconstructionMeta?.mesh_faces ?? reconstructionMeta?.mesh?.faces ?? 0
+  );
+  const usePointCloudFallback = meshFaceCount > 300000 && hasPointCloud;
+  const safeMeshUrl = usePointCloudFallback ? null : meshUrl;
+  const safeLayers = usePointCloudFallback ? { ...effectiveLayers, pointCloud: true } : effectiveLayers;
+
   return (
     <ErrorBoundary
       sectionName="3D Reconstruction Viewer"
@@ -1888,7 +1897,7 @@ export default function ReconstructionViewer({
             key={viewerEpoch}
             camera={{ position: [10, 20, 30], fov: 45, near: 0.1, far: 2500 }}
             dpr={[1, 1.5]}
-            gl={{ antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: true }}
+            gl={{ antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: false }}
             onCreated={({ gl, scene, camera }) => {
               window.__threeDebug = { gl, scene, camera };
               gl.setClearColor("#061017");
@@ -1900,10 +1909,10 @@ export default function ReconstructionViewer({
                 onContextRestored={handleContextRestored}
               />
               <Scene
-                layers={effectiveLayers}
-                mode={currentMode}
+                layers={safeLayers}
+                mode={usePointCloudFallback ? "point_cloud" : currentMode}
                 mission={mission}
-                meshUrl={meshUrl}
+                meshUrl={safeMeshUrl}
                 pointCloudUrl={pointCloudUrl}
                 reconstructionMeta={reconstructionMeta}
                 onFinding={onFinding}
