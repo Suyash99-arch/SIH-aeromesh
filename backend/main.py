@@ -5764,9 +5764,14 @@ def run_full_pipeline_task(
         mesh_data = reconstruction_result.get("mesh") or {}
         has_mesh = bool(mesh_data.get("face_count", 0) > 0 or mesh_data.get("faces", 0) > 0)
         recon_status = reconstruction_result.get("status") or ("MESH_GENERATED" if has_mesh else ("PARTIAL" if reg_cams > 0 else "FAILED"))
+        recon_is_approximate = bool(
+            reconstruction_result.get("is_approximate")
+            or int(reconstruction_result.get("tier_used") or 0) in (3, 4)
+            or str(recon_status).upper() == "PARTIAL"
+        )
 
         mission.update({
-            "status": "complete",
+            "status": "partial" if recon_is_approximate else "complete",
             "progress": 100,
             "processing": result.get("processing"),
             "detections": result.get("detections"),
@@ -5800,6 +5805,8 @@ def run_full_pipeline_task(
                 "success": bool(reconstruction_result.get("success", pts_count > 0)),
                 "method": reconstruction_result.get("method", "pycolmap"),
                 "tier_used": reconstruction_result.get("tier_used", 0),
+                "is_approximate": recon_is_approximate,
+                "geometry_source": reconstruction_result.get("geometry_source", "approximate_proxy" if recon_is_approximate else "colmap_sfm"),
                 "quality_label": reconstruction_result.get("quality_label", "Unknown"),
                 "scale_mode": reconstruction_result.get("scale", {}).get("scale_status", "RELATIVE_SCALE"),
                 "processing_time_s": reconstruction_result.get("processing_time_s", stage_timings.get("stage_5_pycolmap_sfm_mesh", 0.0)),

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import mimetypes
+import os
 import sys
 import tempfile
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -140,18 +143,30 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Publish a locally-completed AeroMesh mission to production.")
     parser.add_argument("--mission-id", required=True)
     parser.add_argument("--api-url", default="https://sih-aeromesh.onrender.com/api/v1")
-    parser.add_argument("--email")
-    parser.add_argument("--password")
-    parser.add_argument("--token")
+    parser.add_argument("--email", help="Account email (prompts securely for password via getpass unless AEROMESH_PUBLISH_PASSWORD is set)")
+    parser.add_argument("--password", help="Deprecated: exposes password in shell history; omit to prompt with getpass")
+    parser.add_argument("--token", help="Bearer access token (or set AEROMESH_PUBLISH_TOKEN)")
     parser.add_argument("--data-dir", type=Path)
     args = parser.parse_args()
 
-    token = args.token
+    token = args.token or os.getenv("AEROMESH_PUBLISH_TOKEN", "").strip()
     if not token:
-        if not args.email or not args.password:
-            raise SystemExit("Provide either --token or --email + --password")
+        if not args.email:
+            raise SystemExit("Provide --token (or AEROMESH_PUBLISH_TOKEN) or --email (prompts via getpass)")
+        password = args.password
+        if password:
+            msg = (
+                "WARNING: Passing --password on the command line exposes credentials in shell history "
+                "and process listings. Omit --password to prompt securely via getpass or set AEROMESH_PUBLISH_TOKEN."
+            )
+            warnings.warn(msg, UserWarning, stacklevel=1)
+            print(msg, file=sys.stderr)
+        else:
+            password = os.getenv("AEROMESH_PUBLISH_PASSWORD", "") or getpass.getpass(f"Password for {args.email}: ")
+        if not password:
+            raise SystemExit("Password cannot be empty")
         with httpx.Client(timeout=30.0) as http:
-            login_res = http.post(f"{args.api_url.rstrip('/')}/auth/login", json={"email": args.email, "password": args.password})
+            login_res = http.post(f"{args.api_url.rstrip('/')}/auth/login", json={"email": args.email, "password": password})
             login_res.raise_for_status()
             token = login_res.json()["access_token"]
 

@@ -103,6 +103,10 @@ FRAME_TARGET_MOTION_MIN: float = _env_float("FRAME_TARGET_MOTION_MIN", float(_OV
 FRAME_TARGET_MOTION_MAX: float = _env_float("FRAME_TARGET_MOTION_MAX", float(_OVERRIDES.get("frame_target_motion_max", 45.0)))
 FRAME_MAX_GAP_SECONDS: float = _env_float("FRAME_MAX_GAP_SECONDS", float(_OVERRIDES.get("frame_max_gap_seconds", 1.5)))
 
+# --- SfM Registration & Honest Fallback ---
+SFM_MIN_REGISTRATION_RATIO: float = _env_float("SFM_MIN_REGISTRATION_RATIO", float(_OVERRIDES.get("sfm_min_registration_ratio", 0.50)))
+COLMAP_EXHAUSTIVE_MAX_FRAMES: int = _env_int("COLMAP_EXHAUSTIVE_MAX_FRAMES", int(_OVERRIDES.get("colmap_exhaustive_max_frames", 40)))
+
 # --- Phase 3: Per-Class Plausible 3D Bounding Box Limits [min_w, max_w, min_h, max_h, min_l, max_l] (meters) ---
 CLASS_3D_SIZE_LIMITS: dict[str, dict[str, tuple[float, float]]] = {
     "car": {"w": (1.4, 2.4), "h": (1.1, 2.2), "l": (3.0, 5.6)},
