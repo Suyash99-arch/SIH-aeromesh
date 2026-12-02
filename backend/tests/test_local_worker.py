@@ -561,3 +561,66 @@ def test_presigned_upload_claim_and_worker_video_stream(tmp_path, monkeypatch):
 
     if db_mod._cached_engine:
         db_mod._cached_engine.dispose()
+
+
+def test_embedded_worker_runner_accepts_video_over_5mb(tmp_path, monkeypatch):
+    from pathlib import Path
+    import backend.main as main_mod
+    import backend.video_ingest as vi
+    import scripts.local_worker as lw
+
+    big_video = tmp_path / "large_clip.mp4"
+    big_video.write_bytes(b"\x00\x00\x00\x18ftypmp42" + (b"x" * (5 * 1024 * 1024 + 1024)))
+
+    monkeypatch.setattr(vi, "probe_video", lambda _p: {
+        "is_corrupt": False,
+        "codec": "h264",
+        "pix_fmt": "yuv420p",
+        "is_hevc": False,
+        "is_vfr": False,
+        "rotation": 0,
+        "width": 1280,
+        "height": 720,
+        "fps": 30.0,
+        "duration": 5.0,
+    })
+    monkeypatch.setattr(vi, "check_cv2_decodable", lambda _p: (True, ""))
+    monkeypatch.setenv("SECRET_KEY", "ci-secret-key-testing-environment-purposes-only-32bytes")
+
+    def fake_run_full_pipeline_task(*, job_id, mission_id, video_path, video_info, **_kwargs):
+        assert video_path.stat().st_size > 5 * 1024 * 1024
+        proxy_dir = main_mod.MISSIONS_DIR / mission_id / "proxy"
+        proxy_dir.mkdir(parents=True, exist_ok=True)
+        (proxy_dir / "video_proxy.mp4").write_bytes(b"proxy-ok")
+        m = main_mod.MissionData(mission_id)
+        m.update({
+            "status": "complete",
+            "detection": {"total_detections": 2},
+            "reconstruction": {"registered_cameras": 5, "sparse_point_count": 100},
+            "processing": {"stage_timings": {"stage_1_video_validation": 0.1}},
+        })
+        main_mod.update_job(job_id, status="COMPLETED", stage="COMPLETED", progress_percent=100)
+        return {"success": True}
+
+    import importlib
+    real_reload = importlib.reload
+
+    def fake_reload(mod):
+        reloaded = real_reload(mod)
+        if mod is main_mod:
+            reloaded.run_full_pipeline_task = fake_run_full_pipeline_task
+        return reloaded
+
+    monkeypatch.setattr(importlib, "reload", fake_reload)
+
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    res = lw._default_pipeline_runner(
+        mission_id="big-clip-mission",
+        video_path=big_video,
+        work_dir=work_dir,
+        hw={"cpu_cores": 4, "ram_gb": 16.0, "has_gpu": False, "safe_threads": 3},
+        progress_cb=lambda *_a: None,
+    )
+    assert res["local_mission"]["pipeline"]["state"] == "COMPLETED"
+    assert Path(res["staged_dir"]).is_dir()
