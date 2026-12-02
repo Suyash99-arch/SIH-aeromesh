@@ -246,5 +246,67 @@ def test_atomic_claim_lease_timeout_and_worker_loop_with_fake_s3(tmp_path, monke
         assert final_m["owner_id"] == owner_id
         assert final_m["pipeline"]["state"] == "COMPLETED"
         assert final_m["pipeline"]["worker"]["hostname"] == "host-a"
+
+        # Fail on an already COMPLETE mission must be rejected (409) and never overwrite COMPLETE
+        with db_mod.session_scope() as sess:
+            sess.add(WorkerLease(
+                mission_id=mid,
+                worker_id="w-a",
+                worker_hostname="host-a",
+                lease_token="fake-lease",
+                leased_at=datetime.utcnow(),
+                lease_expires_at=datetime.utcnow() + timedelta(minutes=5),
+                last_heartbeat_at=datetime.utcnow(),
+            ))
+        fail_complete = client.post(
+            f"/api/v1/worker/jobs/{mid}/fail",
+            json={"worker_id": "w-a", "lease_token": "fake-lease", "failed_stage": "video", "error": "should-not-overwrite"},
+            headers={"X-Worker-Token": t1},
+        )
+        assert fail_complete.status_code == 409
+        after_fail_attempt = client.get(f"/api/v1/missions/{mid}", headers=owner_hdr).json()["mission"]
+        assert after_fail_attempt["pipeline"]["state"] == "COMPLETED"
+    if db_mod._cached_engine:
+        db_mod._cached_engine.dispose()
+
+
+def test_claim_skips_demo_and_missing_video_missions(tmp_path, monkeypatch):
+    main_mod, db_mod, _ = _setup_light_app(tmp_path, monkeypatch)
+    s3_store = {}
+
+    class FakeS3Storage:
+        def exists(self, key):
+            return key in s3_store
+
+        def presign_get_url(self, key, expires_in=900):
+            return f"https://fake-s3.local/get/{key}"
+
+    monkeypatch.setattr(main_mod, "get_storage", lambda *_a, **_kw: FakeS3Storage())
+
+    with TestClient(main_mod.app) as client:
+        admin_hdr = {"X-Worker-Admin-Token": "admin-boot-secret"}
+        wtok = client.post("/api/v1/admin/worker-tokens", json={"name": "w-guard"}, headers=admin_hdr).json()["token"]
+        guest = client.post("/api/v1/auth/guest").json()
+        ghdr = {"Authorization": f"Bearer {guest['access_token']}"}
+
+        # 1. Demo mission even if status="video_uploaded" and video exists -> never claimed
+        demo_id = client.post("/api/v1/missions?name=Demo+Guard", headers=ghdr).json()["mission"]["id"]
+        main_mod.MissionData(demo_id).update({
+            "status": "video_uploaded",
+            "is_demo": True,
+            "created_by": "demo_public",
+            "video": {"storage_key": f"missions/{demo_id}/original/v.mp4", "size_bytes": 100},
+        })
+        s3_store[f"missions/{demo_id}/original/v.mp4"] = b"abc"
+
+        # 2. Mission without video in storage -> never claimed
+        no_vid_id = client.post("/api/v1/missions?name=Missing+Vid", headers=ghdr).json()["mission"]["id"]
+        main_mod.MissionData(no_vid_id).update({
+            "status": "video_uploaded",
+            "video": {"storage_key": f"missions/{no_vid_id}/original/missing.mp4", "size_bytes": 100},
+        })
+
+        res = client.get("/api/v1/worker/jobs/next?worker_id=w-guard", headers={"X-Worker-Token": wtok}).json()
+        assert res["job"] is None
     if db_mod._cached_engine:
         db_mod._cached_engine.dispose()
