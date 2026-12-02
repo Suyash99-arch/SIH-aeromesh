@@ -4623,21 +4623,38 @@ async def worker_claim_next_job(
 @app.get("/api/v1/worker/jobs/{mission_id}/video")
 @app.get("/api/worker/jobs/{mission_id}/video")
 async def worker_download_video(mission_id: str, request: Request):
-    """Authenticated streaming video download fallback for local/non-presigned storage backends."""
+    """Authenticated streaming video download for local or S3/B2 storage backends."""
     _require_worker_auth(request)
     mission = MissionData(mission_id)
     if not mission.data:
         raise HTTPException(status_code=404, detail="Mission not found")
-    video = mission.data.get("video") or {}
-    storage_key = video.get("storage_key")
+    video = mission.data.get("video") if isinstance(mission.data.get("video"), dict) else {}
+    storage_key = str(video.get("storage_key") or "").strip()
+    filename = sanitize_filename(str(video.get("filename") or "video.mp4"))
+    content_type = str(video.get("content_type") or "video/mp4")
     storage = get_storage(DATA_DIR / "objects")
     if storage_key and storage.exists(storage_key):
         local_path = storage.local_path(storage_key) if hasattr(storage, "local_path") else None
         if local_path and local_path.is_file():
-            return FileResponse(str(local_path), media_type="video/mp4", filename=video.get("filename") or "video.mp4")
+            return FileResponse(str(local_path), media_type=content_type, filename=filename)
+        if hasattr(storage, "get_stream"):
+            headers = {"Content-Disposition": f'inline; filename="{filename}"'}
+            size_bytes = int(video.get("size_bytes") or 0)
+            if size_bytes <= 0 and hasattr(storage, "get_size"):
+                try:
+                    size_bytes = int(storage.get_size(storage_key))
+                except Exception:
+                    size_bytes = 0
+            if size_bytes > 0:
+                headers["Content-Length"] = str(size_bytes)
+            return StreamingResponse(
+                storage.get_stream(storage_key, chunk_size=256 * 1024),
+                media_type=content_type,
+                headers=headers,
+            )
     v_path = mission.data.get("video_path")
     if v_path and Path(v_path).is_file():
-        return FileResponse(v_path, media_type="video/mp4", filename=Path(v_path).name)
+        return FileResponse(v_path, media_type=content_type, filename=Path(v_path).name)
     raise HTTPException(status_code=404, detail="Video file not found")
 
 
