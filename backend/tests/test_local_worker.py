@@ -377,3 +377,115 @@ def test_demo_reseed_clears_failure_and_strips_local_paths(tmp_path, monkeypatch
 
     if db_mod._cached_engine:
         db_mod._cached_engine.dispose()
+
+
+def test_upload_confirm_claim_abort_and_admin_diagnose(tmp_path, monkeypatch):
+    main_mod, db_mod, _ = _setup_light_app(tmp_path, monkeypatch)
+    s3_store = {}
+
+    class FakeS3Storage:
+        def presign_put_url(self, key, content_type="video/mp4", expires_in=3600):
+            return f"https://fake-s3.local/put/{key}"
+
+        def presign_get_url(self, key, expires_in=900):
+            return f"https://fake-s3.local/get/{key}"
+
+        def signed_url(self, key, expires_in=3600):
+            return f"https://fake-s3.local/get/{key}"
+
+        def head_object(self, key):
+            if key not in s3_store:
+                raise KeyError("404")
+            return {"size_bytes": len(s3_store[key]), "content_type": "video/mp4", "etag": "abc123"}
+
+        def exists(self, key):
+            return key in s3_store
+
+        def delete(self, key):
+            s3_store.pop(key, None)
+
+        def list_multipart_uploads(self, prefix=""):
+            return [{"key": f"{prefix}part.mp4", "upload_id": "upl-1", "initiated": "2026-12-03T00:00:00"}]
+
+        def abort_multipart_upload(self, key, upload_id):
+            return None
+
+    monkeypatch.setattr(main_mod, "get_storage", lambda *_a, **_kw: FakeS3Storage())
+
+    with TestClient(main_mod.app) as client:
+        admin_hdr = {"X-Worker-Admin-Token": "admin-boot-secret"}
+        wtok = client.post("/api/v1/admin/worker-tokens", json={"name": "w-flow"}, headers=admin_hdr).json()["token"]
+        guest = client.post("/api/v1/auth/guest").json()
+        ghdr = {"Authorization": f"Bearer {guest['access_token']}"}
+
+        # 1. Create mission -> before upload/complete, never claimed
+        mid = client.post("/api/v1/missions?name=Upload+Flow", headers=ghdr).json()["mission"]["id"]
+        assert client.get("/api/v1/worker/jobs/next?worker_id=w-flow", headers={"X-Worker-Token": wtok}).json()["job"] is None
+
+        # 2. Abort/fail upload -> marks upload_failed, never claimed
+        abort_res = client.post(
+            f"/api/v1/missions/{mid}/upload/abort",
+            json={"storage_key": f"missions/{mid}/original/clip.mp4", "upload_id": "upl-1", "reason": "CORS blocked"},
+            headers=ghdr,
+        )
+        assert abort_res.status_code == 200
+        assert abort_res.json()["status"] == "upload_failed"
+        assert client.get("/api/v1/worker/jobs/next?worker_id=w-flow", headers={"X-Worker-Token": wtok}).json()["job"] is None
+
+        # 3. Upload complete when object missing in B2 -> 400 + upload_failed, never claimed
+        bad_comp = client.post(
+            f"/api/v1/missions/{mid}/upload/complete",
+            json={"storage_key": f"missions/{mid}/original/clip.mp4", "filename": "clip.mp4"},
+            headers=ghdr,
+        )
+        assert bad_comp.status_code == 400
+        assert client.get("/api/v1/worker/jobs/next?worker_id=w-flow", headers={"X-Worker-Token": wtok}).json()["job"] is None
+
+        # 4. Upload object exists in B2 -> upload/complete succeeds -> claimed in 1 poll
+        s3_store[f"missions/{mid}/original/clip.mp4"] = b"0" * 2048
+        good_comp = client.post(
+            f"/api/v1/missions/{mid}/upload/complete",
+            json={"storage_key": f"missions/{mid}/original/clip.mp4", "filename": "clip.mp4"},
+            headers=ghdr,
+        )
+        assert good_comp.status_code == 200
+
+        # Admin diagnose rejects guest and succeeds for WORKER_ADMIN_TOKEN without leaking secrets
+        assert client.get(f"/api/v1/admin/missions/{mid}/diagnose", headers=ghdr).status_code == 403
+        diag = client.get(f"/api/v1/admin/missions/{mid}/diagnose", headers=admin_hdr)
+        assert diag.status_code == 200
+        djson = diag.json()
+        assert djson["db_status"] == "video_uploaded"
+        assert djson["pipeline_state"] == "UPLOADED_AWAITING_COMPUTE"
+        assert djson["head_object"]["exists"] is True
+        assert djson["head_object"]["size_bytes"] == 2048
+        assert "admin-boot-secret" not in json.dumps(djson)
+
+        claimed = client.get("/api/v1/worker/jobs/next?worker_id=w-flow", headers={"X-Worker-Token": wtok}).json()["job"]
+        assert claimed is not None
+        assert claimed["mission_id"] == mid
+
+    if db_mod._cached_engine:
+        db_mod._cached_engine.dispose()
+
+
+def test_worker_adaptive_settings_and_corrupt_rejection(tmp_path, monkeypatch):
+    import scripts.local_worker as lw
+
+    s_cpu = lw.compute_adaptive_worker_settings({"duration": 180.0}, {"cpu_cores": 4, "ram_gb": 8.0, "has_gpu": False})
+    assert s_cpu["max_frames"] == 20
+    assert s_cpu["sample_fps"] <= 0.5
+    assert s_cpu["threads"] == 4
+
+    s_gpu = lw.compute_adaptive_worker_settings({"duration": 15.0}, {"cpu_cores": 8, "ram_gb": 16.0, "has_gpu": True})
+    assert s_gpu["max_frames"] == 40
+
+    bad_file = tmp_path / "corrupt.mp4"
+    bad_file.write_bytes(b"not a real video")
+    import backend.video_ingest as vi
+    monkeypatch.setattr(vi, "probe_video", lambda _p: {"is_corrupt": True, "corrupt_reason": "No video stream found"})
+    try:
+        lw._prepare_worker_video(bad_file, tmp_path, {"cpu_cores": 4, "ram_gb": 8.0, "has_gpu": False})
+        assert False, "Expected RuntimeError for corrupt video"
+    except RuntimeError as exc:
+        assert "[video]" in str(exc)
