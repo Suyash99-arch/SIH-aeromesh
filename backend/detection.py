@@ -221,10 +221,12 @@ def _compute_bbox_iou(b1: list[float], b2: list[float]) -> float:
 def suppress_tile_duplicates(
     records: list[DetectionRecord],
     iou_threshold: float = 0.5,
+    class_agnostic: bool = True,
 ) -> tuple[list[DetectionRecord], int]:
     """Suppress duplicate detections across tile overlaps using confidence-aware NMS.
 
-    Returns (kept_records, suppressed_count).
+    When class_agnostic=True, overlapping boxes of different classes (e.g. car vs van)
+    with IoU >= max(iou_threshold, 0.6) are also merged, keeping the higher-confidence box.
     """
     if len(records) <= 1:
         return list(records), 0
@@ -232,20 +234,31 @@ def suppress_tile_duplicates(
     sorted_records = sorted(records, key=lambda r: r.confidence, reverse=True)
     kept: list[DetectionRecord] = []
     suppressed_count = 0
+    cross_class_thresh = max(float(iou_threshold), 0.6)
 
     for candidate in sorted_records:
         is_dup = False
         for k in kept:
-            if k.class_name == candidate.class_name:
-                iou = _compute_bbox_iou(k.bbox, candidate.bbox)
-                if iou >= iou_threshold:
-                    is_dup = True
-                    suppressed_count += 1
-                    break
+            iou = _compute_bbox_iou(k.bbox, candidate.bbox)
+            if k.class_name == candidate.class_name and iou >= iou_threshold:
+                is_dup = True
+            elif class_agnostic and iou >= cross_class_thresh:
+                is_dup = True
+            if is_dup:
+                suppressed_count += 1
+                break
         if not is_dup:
             kept.append(candidate)
 
     return kept, suppressed_count
+
+
+def map_detection_frame_index(timestamp_s: float, video_fps: float, total_frames: int) -> int:
+    """Map a detection timestamp onto the exact frame index of a proxy/transcoded video."""
+    if video_fps <= 0 or total_frames <= 0:
+        return 0
+    idx = int(round(max(0.0, float(timestamp_s)) * float(video_fps)))
+    return max(0, min(int(total_frames) - 1, idx))
 
 
 class DetectionService:
@@ -291,7 +304,7 @@ class DetectionService:
             raise ValueError("TILE_INFERENCE_REQUIRES_ARRAY")
 
         h, w = frame.shape[:2]
-        tiles = generate_tiles(w, h, rows=tile_rows, cols=tile_cols, overlap=tile_overlap)
+        tiles = [(0, 0, w, h)] + generate_tiles(w, h, rows=tile_rows, cols=tile_cols, overlap=tile_overlap)
         all_raw_records: list[DetectionRecord] = []
 
         for tx1, ty1, tx2, ty2 in tiles:

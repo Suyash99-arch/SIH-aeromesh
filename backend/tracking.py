@@ -32,6 +32,7 @@ class TrackRecord:
     confidences: list[float] = field(default_factory=list)
     trajectory: list[list[float]] = field(default_factory=list)
     observations: list[dict[str, Any]] = field(default_factory=list)
+    class_votes: dict[str, float] = field(default_factory=dict)
     missed_frames: int = 0
 
     @property
@@ -93,11 +94,16 @@ class ByteTrackAdapter:
             candidate.last_timestamp = detection.timestamp
             candidate.detection_count += 1
             candidate.confidences.append(detection.confidence)
+            candidate.class_votes[detection.class_name] = (
+                candidate.class_votes.get(detection.class_name, 0.0) + float(detection.confidence)
+            )
+            candidate.class_name = max(candidate.class_votes.items(), key=lambda kv: kv[1])[0]
             candidate.trajectory.append([(detection.bbox[0] + detection.bbox[2]) / 2, (detection.bbox[1] + detection.bbox[3]) / 2])
             candidate.observations.append({
                 "frame_id": detection.frame_id,
                 "bbox": [float(v) for v in detection.bbox],
                 "confidence": float(detection.confidence),
+                "class_name": detection.class_name,
                 "timestamp": float(detection.timestamp),
             })
             candidate.missed_frames = 0
@@ -105,7 +111,7 @@ class ByteTrackAdapter:
             assigned_records.append(
                 DetectionRecord(
                     frame_id=detection.frame_id,
-                    class_name=detection.class_name,
+                    class_name=candidate.class_name,
                     confidence=detection.confidence,
                     bbox=detection.bbox,
                     timestamp=detection.timestamp,
@@ -124,10 +130,59 @@ class ByteTrackAdapter:
         self.active = survivors
         return assigned_records
 
-    def track(self, detections_by_frame: Iterable[Iterable[DetectionRecord]]) -> list[TrackRecord]:
+    def track(self, detections_by_frame: Iterable[Iterable[DetectionRecord]], min_hits: int | None = None) -> list[TrackRecord]:
         for frame_detections in detections_by_frame:
             self.update_frame(frame_detections)
-        return self.completed + self.active
+        return finalize_tracks(self.completed + self.active, min_hits=min_hits)
+
+
+def finalize_tracks(tracks: list[TrackRecord], min_hits: int | None = None) -> list[TrackRecord]:
+    """Resolve confidence-weighted majority class per track and drop tracks shorter than min_hits."""
+    req_hits = max(1, int(os.getenv("TRACK_MIN_HITS", "2")) if min_hits is None else int(min_hits))
+    kept: list[TrackRecord] = []
+    for t in tracks:
+        if t.class_votes:
+            t.class_name = max(t.class_votes.items(), key=lambda kv: kv[1])[0]
+        if t.detection_count >= req_hits:
+            kept.append(t)
+    return kept
+
+
+def classify_track_motion_compensated(
+    observations: list[dict[str, Any]],
+    camera_motions: dict[str, CameraMotion] | None = None,
+    threshold_px: float | None = None,
+) -> tuple[str, float]:
+    """Classify STATIC vs MOVING from residual 2D motion after ego-motion compensation (class-agnostic)."""
+    if len(observations) < 2:
+        return "STATIC", 0.5
+    thresh = float(os.getenv("MOTION_COMPENSATED_PX_THRESHOLD", "12.0")) if threshold_px is None else float(threshold_px)
+    motions = camera_motions or {}
+
+    net_dx = 0.0
+    net_dy = 0.0
+    step_disps: list[float] = []
+    for i in range(1, len(observations)):
+        b_prev = observations[i - 1].get("bbox") or [0, 0, 0, 0]
+        b_curr = observations[i].get("bbox") or [0, 0, 0, 0]
+        cx0, cy0 = (b_prev[0] + b_prev[2]) / 2.0, (b_prev[1] + b_prev[3]) / 2.0
+        cx1, cy1 = (b_curr[0] + b_curr[2]) / 2.0, (b_curr[1] + b_curr[3]) / 2.0
+        fid = str(observations[i].get("frame_id") or "")
+        cm = motions.get(fid)
+        cam_dx = cm.dx if (cm is not None and cm.success) else 0.0
+        cam_dy = cm.dy if (cm is not None and cm.success) else 0.0
+        rdx = (cx1 - cx0) - cam_dx
+        rdy = (cy1 - cy0) - cam_dy
+        net_dx += rdx
+        net_dy += rdy
+        step_disps.append((rdx * rdx + rdy * rdy) ** 0.5)
+
+    net_disp = (net_dx * net_dx + net_dy * net_dy) ** 0.5
+    if net_disp >= thresh:
+        conf = min(0.99, 0.55 + 0.45 * min(1.0, (net_disp - thresh) / max(1.0, thresh)))
+        return "MOVING", round(conf, 3)
+    conf = min(0.99, 0.55 + 0.45 * (1.0 - net_disp / max(1.0, thresh)))
+    return "STATIC", round(conf, 3)
 
     def _best_track(
         self,

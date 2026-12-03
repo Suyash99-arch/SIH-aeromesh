@@ -405,6 +405,14 @@ def run_3d_fusion_for_mission(
             evidence_count = len(valid_hits)
 
             motion_state = classify_object_motion_state(pts, evidence_count)
+            motion_confidence = 0.65
+            raw_obs = track.get("observations") or []
+            if len(raw_obs) >= 2:
+                try:
+                    from backend.tracking import classify_track_motion_compensated
+                    motion_state, motion_confidence = classify_track_motion_compensated(raw_obs)
+                except Exception:
+                    pass
 
             if evidence_count >= 2 and avg_conf >= 0.35 and mean_err <= reprojection_threshold_px:
                 association_status = "VALID"
@@ -462,6 +470,7 @@ def run_3d_fusion_for_mission(
                 "class_name": track_cls,
                 "category": category,
                 "motion_state": motion_state,
+                "motion_confidence": motion_confidence,
                 "coordinate_system": "LOCAL_ARBITRARY",
                 "position_3d": rep_pos,
                 "dimensions": box_fit["dimensions"],
@@ -495,10 +504,28 @@ def run_3d_fusion_for_mission(
     mean_scene_reproj = round(float(np.mean(all_errors)), 3) if all_errors else 0.0
     acceptance_rate = round(float(valid_count) / max(1, all_candidates_count) * 100.0, 1) if all_candidates_count > 0 else 100.0
 
+    ordered_cams = [camera_map[k] for k in sorted(camera_map.keys()) if Path(k).name == k]
+    raw_cam_traj = [
+        [round(float(v), 4) for v in pose.center]
+        for (_intr, pose, _img_id) in ordered_cams
+        if hasattr(pose, "center")
+    ]
+    cam_traj_len = 0.0
+    for i in range(1, len(raw_cam_traj)):
+        dx = raw_cam_traj[i][0] - raw_cam_traj[i - 1][0]
+        dy = raw_cam_traj[i][1] - raw_cam_traj[i - 1][1]
+        dz = raw_cam_traj[i][2] - raw_cam_traj[i - 1][2]
+        cam_traj_len += (dx * dx + dy * dy + dz * dz) ** 0.5
+
     semantic_scene = {
         "coordinate_system": "LOCAL_ARBITRARY",
         "scale_status": "RELATIVE_SCALE",
         "georeferencing_status": "UNREFERENCED",
+        "camera_trajectory": {
+            "points": raw_cam_traj,
+            "length": round(cam_traj_len, 3),
+            "scale_status": "relative",
+        },
         "total_objects": valid_count,
         "all_candidates_count": all_candidates_count,
         "valid_objects": valid_count,
