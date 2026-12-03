@@ -4731,7 +4731,7 @@ async def worker_job_fail(mission_id: str, request: Request, payload: Dict[str, 
     return {"success": True, "status": "failed", "mission_id": mission_id}
 
 
-_ALLOWED_WORKER_ARTIFACT_EXTS = {".mp4", ".glb", ".ply", ".json", ".jpg", ".jpeg", ".png"}
+_ALLOWED_WORKER_ARTIFACT_EXTS = {".mp4", ".glb", ".ply", ".json", ".jpg", ".jpeg", ".png", ".webp", ".obj", ".mtl"}
 
 
 @app.post("/api/v1/worker/jobs/{mission_id}/presign")
@@ -4830,12 +4830,15 @@ async def worker_job_complete(mission_id: str, request: Request, payload: Dict[s
         assets["video"] = f"/api/v1/missions/{mission_id}/video"
         assets["video_proxy"] = f"/api/v1/missions/{mission_id}/video/proxy"
 
-    recon_payload = recon_meta or metadata.get("reconstruction") or mission.data.get("reconstruction") or {}
+    recon_payload = dict(recon_meta or metadata.get("reconstruction") or mission.data.get("reconstruction") or {})
     recon_is_approx = bool(
         recon_payload.get("is_approximate")
         or int(recon_payload.get("tier_used") or 0) in (3, 4)
         or str(recon_payload.get("status") or "").upper() == "PARTIAL"
     )
+    if recon_is_approx:
+        recon_payload["is_approximate"] = True
+        recon_payload.setdefault("quality_label", "Approximate / Proxy Geometry")
     final_status = "partial" if recon_is_approx else "complete"
 
     updates = {
