@@ -4731,7 +4731,7 @@ async def worker_job_fail(mission_id: str, request: Request, payload: Dict[str, 
     return {"success": True, "status": "failed", "mission_id": mission_id}
 
 
-_ALLOWED_WORKER_ARTIFACT_EXTS = {".mp4", ".glb", ".ply", ".json"}
+_ALLOWED_WORKER_ARTIFACT_EXTS = {".mp4", ".glb", ".ply", ".json", ".jpg", ".jpeg", ".png"}
 
 
 @app.post("/api/v1/worker/jobs/{mission_id}/presign")
