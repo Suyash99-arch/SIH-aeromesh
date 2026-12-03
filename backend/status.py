@@ -321,7 +321,7 @@ def build_mission_pipeline_state(
     worker_info = mission_data.get("worker") if isinstance(mission_data.get("worker"), dict) else None
     worker_status_message = None
     if state == "UPLOADED_AWAITING_COMPUTE" and worker_online is False:
-        worker_status_message = "Waiting for the local worker (is your laptop on?)"
+        worker_status_message = "No worker online, your job will start when one is available."
     elif state in ("QUEUED", "RUNNING") and worker_info:
         w_label = worker_info.get("hostname") or worker_info.get("worker_id") or "local worker"
         worker_status_message = f"Processing on {w_label}"

@@ -502,6 +502,9 @@ def build_canonical_mission_summary(
             "camera_poses": camera_poses if reg_cams >= 3 else [],
             "point_cloud_url": f"/api/v1/missions/{mission_id}/reconstruction/pointcloud" if (reg_cams >= 3 and sparse_pts > 0) else None,
             "mesh_url": f"/api/v1/missions/{mission_id}/reconstruction/mesh" if (reg_cams >= 3 and mesh_status == "AVAILABLE") else None,
+            "is_approximate": bool(recon_meta.get("is_approximate")) if isinstance(recon_meta, dict) else False,
+            "quality_label": (recon_meta.get("quality_label") if isinstance(recon_meta, dict) else None)
+            or ("Approximate / Proxy Geometry" if (isinstance(recon_meta, dict) and recon_meta.get("is_approximate")) else None),
         },
         "geospatial": {
             "is_georeferenced": is_georeferenced,
