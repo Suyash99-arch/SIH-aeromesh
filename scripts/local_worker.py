@@ -330,6 +330,55 @@ def _default_pipeline_runner(
     }
 
 
+_REQUIRED_UPLOAD_REL_PATHS = {
+    "proxy/video_proxy.mp4",
+    "reconstruction/model/mesh.glb",
+    "reconstruction/model/dense_mesh.glb",
+}
+
+
+def _is_required_artifact(rel_path: str) -> bool:
+    return rel_path in _REQUIRED_UPLOAD_REL_PATHS
+
+
+def _set_prevent_sleep(active: bool) -> None:
+    """Prevent Windows from sleeping while a worker job is actively running."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        ES_CONTINUOUS = 0x80000000
+        ES_SYSTEM_REQUIRED = 0x00000001
+        flags = (ES_CONTINUOUS | ES_SYSTEM_REQUIRED) if active else ES_CONTINUOUS
+        ctypes.windll.kernel32.SetThreadExecutionState(flags)
+    except Exception:
+        pass
+
+
+def _retry_http(fn: Callable[[], httpx.Response], label: str, attempts: int = 3, base_delay: float = 2.0) -> httpx.Response:
+    """Retry HTTP requests on network errors (e.g. getaddrinfo failed) or 5xx/429 with exponential backoff."""
+    last_exc: Exception | None = None
+    for idx in range(attempts):
+        try:
+            resp = fn()
+            if resp.status_code >= 500 or resp.status_code == 429:
+                body = (resp.text or "")[:500]
+                raise RuntimeError(f"{label} failed (HTTP {resp.status_code}): {body}")
+            _raise_for_status_with_body(resp, label)
+            return resp
+        except (httpx.RequestError, RuntimeError) as exc:
+            last_exc = exc
+            # Do not retry deterministic 4xx client errors (other than 429)
+            if isinstance(exc, RuntimeError) and "(HTTP 4" in str(exc) and "(HTTP 429)" not in str(exc):
+                raise
+            if idx + 1 < attempts:
+                delay = base_delay * (2 ** idx)
+                logger.warning("%s attempt %d/%d failed (%s); retrying in %.1fs...", label, idx + 1, attempts, exc, delay)
+                time.sleep(delay)
+    assert last_exc is not None
+    raise last_exc
+
+
 def _collect_upload_files(staged_dir: Path) -> list[dict[str, Any]]:
     files: list[dict[str, Any]] = []
     for path in sorted(staged_dir.rglob("*")):
@@ -350,6 +399,7 @@ def _collect_upload_files(staged_dir: Path) -> list[dict[str, Any]]:
             "path": path,
             "size_bytes": path.stat().st_size,
             "content_type": ctype or "application/octet-stream",
+            "required": _is_required_artifact(rel),
         })
     return files
 
@@ -401,60 +451,101 @@ def _publish_bundle(
     upload_files = _collect_upload_files(staged_dir)
     uploaded_assets: dict[str, Any] = {}
     if upload_files:
-        presign_res = client.post(
-            f"{api_base}/worker/jobs/{mission_id}/presign",
-            json={
-                "worker_id": worker_id,
-                "lease_token": lease_token,
-                "files": [
-                    {"rel_path": f["rel_path"], "size_bytes": f["size_bytes"], "content_type": f["content_type"]}
-                    for f in upload_files
-                ],
-            },
-            headers=headers,
-            timeout=30.0,
-        )
-        _raise_for_status_with_body(presign_res, "presign")
-        uploads = presign_res.json().get("uploads") or {}
-        for f in upload_files:
+        req_files = [f for f in upload_files if f["required"]]
+        opt_files = [f for f in upload_files if not f["required"]]
+
+        def _presign_batch(batch: list[dict[str, Any]], label: str) -> dict[str, Any]:
+            if not batch:
+                return {}
+            res = _retry_http(
+                lambda: client.post(
+                    f"{api_base}/worker/jobs/{mission_id}/presign",
+                    json={
+                        "worker_id": worker_id,
+                        "lease_token": lease_token,
+                        "files": [
+                            {"rel_path": f["rel_path"], "size_bytes": f["size_bytes"], "content_type": f["content_type"]}
+                            for f in batch
+                        ],
+                    },
+                    headers=headers,
+                    timeout=30.0,
+                ),
+                label,
+            )
+            return res.json().get("uploads") or {}
+
+        # Presign & upload REQUIRED files (3 retries with backoff; failure preserves local bundle)
+        req_uploads = _presign_batch(req_files, "presign(required)")
+        for f in req_files:
             rel = f["rel_path"]
-            info = uploads.get(rel)
+            info = req_uploads.get(rel)
             if info and info.get("upload_url"):
-                put_res = client.put(
-                    info["upload_url"],
-                    content=f["path"].read_bytes(),
-                    headers={"Content-Type": f["content_type"]},
-                    timeout=120.0,
+                _retry_http(
+                    lambda _info=info, _f=f: client.put(
+                        _info["upload_url"],
+                        content=_f["path"].read_bytes(),
+                        headers={"Content-Type": _f["content_type"]},
+                        timeout=120.0,
+                    ),
+                    f"upload({rel})",
                 )
-                _raise_for_status_with_body(put_res, f"upload({rel})")
                 skey = info["storage_key"]
                 if rel.endswith(".glb"):
                     uploaded_assets["mesh_key"] = skey
-                elif rel.endswith("point_cloud.ply"):
-                    uploaded_assets["point_cloud_key"] = skey
                 elif rel.endswith(".mp4"):
                     uploaded_assets["video_key"] = skey
                     uploaded_assets["video_size_bytes"] = f["size_bytes"]
 
-    comp_res = client.post(
-        f"{api_base}/worker/jobs/{mission_id}/complete",
-        json={
-            "worker_id": worker_id,
-            "lease_token": lease_token,
-            "hostname": hostname,
-            "device_info": hw,
-            "stage_timings": stage_timings,
-            "metadata": metadata,
-            "detections": detections,
-            "entry_exit": entry_exit,
-            "semantic_scene": semantic_scene,
-            "reconstruction_metadata": recon_meta,
-            "uploaded_assets": uploaded_assets,
-        },
-        headers=headers,
-        timeout=30.0,
+        # Presign & upload OPTIONAL files individually/best-effort; skip with warning on failure
+        if opt_files:
+            try:
+                opt_uploads = _presign_batch(opt_files, "presign(optional)")
+            except Exception as opt_presign_exc:
+                logger.warning("Skipping optional artifacts presign for %s: %s", mission_id, opt_presign_exc)
+                opt_uploads = {}
+            for f in opt_files:
+                rel = f["rel_path"]
+                info = opt_uploads.get(rel)
+                if not (info and info.get("upload_url")):
+                    continue
+                try:
+                    _retry_http(
+                        lambda _info=info, _f=f: client.put(
+                            _info["upload_url"],
+                            content=_f["path"].read_bytes(),
+                            headers={"Content-Type": _f["content_type"]},
+                            timeout=120.0,
+                        ),
+                        f"upload_optional({rel})",
+                    )
+                    skey = info["storage_key"]
+                    if rel.endswith("point_cloud.ply"):
+                        uploaded_assets["point_cloud_key"] = skey
+                except Exception as opt_put_exc:
+                    logger.warning("Skipping optional artifact %s for %s: %s", rel, mission_id, opt_put_exc)
+
+    _retry_http(
+        lambda: client.post(
+            f"{api_base}/worker/jobs/{mission_id}/complete",
+            json={
+                "worker_id": worker_id,
+                "lease_token": lease_token,
+                "hostname": hostname,
+                "device_info": hw,
+                "stage_timings": stage_timings,
+                "metadata": metadata,
+                "detections": detections,
+                "entry_exit": entry_exit,
+                "semantic_scene": semantic_scene,
+                "reconstruction_metadata": recon_meta,
+                "uploaded_assets": uploaded_assets,
+            },
+            headers=headers,
+            timeout=30.0,
+        ),
+        "complete",
     )
-    _raise_for_status_with_body(comp_res, "complete")
 
 
 def _read_json_if_exists(path: Path) -> Any:
@@ -516,6 +607,7 @@ def process_one_job(
     hb_thread.start()
     t_start = time.perf_counter()
 
+    _set_prevent_sleep(True)
     try:
         import shutil
         pending_dir = _pending_publish_dir(mission_id)
@@ -623,6 +715,7 @@ def process_one_job(
     finally:
         stop_hb.set()
         hb_thread.join(timeout=2.0)
+        _set_prevent_sleep(False)
 
 
 def main() -> None:
