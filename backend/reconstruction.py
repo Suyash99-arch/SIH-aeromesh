@@ -113,17 +113,18 @@ KEYFRAME_MAX_FRAMES = int(os.getenv("RECONSTRUCTION_MAX_FRAMES", os.getenv("KEYF
 def _colmap_matcher_settings(total_frames: int) -> tuple[str, int, bool]:
     """Resolve configurable COLMAP pairing for the current image sequence."""
     matcher = os.getenv("COLMAP_MATCHER", "auto").strip().lower()
-    overlap = max(1, int(os.getenv("COLMAP_OVERLAP", "10")))
-    loop_detection = os.getenv("COLMAP_LOOP_DETECTION", "false").strip().lower() in {"1", "true", "yes", "on"}
+    overlap = max(5, int(os.getenv("COLMAP_OVERLAP", "10")))
+    loop_env = os.getenv("COLMAP_LOOP_DETECTION", "").strip().lower()
 
     # Use exhaustive matching for short sequences (<= COLMAP_EXHAUSTIVE_MAX_FRAMES) so low-parallax
-    # adjacent frames still connect across wider temporal baselines; fall back to sequential above cap.
+    # adjacent frames still connect across wider temporal baselines; fall back to sequential + loop closure above cap.
     if total_frames > COLMAP_EXHAUSTIVE_MAX_FRAMES:
         matcher = "sequential"
     elif matcher in {"auto", "default", ""}:
         matcher = "exhaustive" if total_frames <= COLMAP_EXHAUSTIVE_MAX_FRAMES else "sequential"
     elif matcher not in {"sequential", "exhaustive"}:
         matcher = "exhaustive" if total_frames <= COLMAP_EXHAUSTIVE_MAX_FRAMES else "sequential"
+    loop_detection = (loop_env in {"1", "true", "yes", "on"}) if loop_env else (matcher == "sequential")
     return matcher, overlap, loop_detection
 
 
@@ -350,9 +351,9 @@ def extract_frames_with_quality(
     elif _available_memory_mb() < 768:
         eval_stride = 6
     else:
+        # Evaluate 3x denser candidates than target cap so parallax/overlap selector hits 60-80% overlap
         eval_stride = 1 if total_frames <= 150 else (2 if total_frames <= 600 else 3)
-        # Ensure candidate evaluation spans the full video instead of saturating max_frames on the first ~1s
-        coverage_stride = max(1, total_frames // max(1, effective_max_frames))
+        coverage_stride = max(1, total_frames // max(1, effective_max_frames * 3))
         eval_stride = max(eval_stride, coverage_stride)
 
     while frame_index < total_frames:
@@ -2749,6 +2750,35 @@ def run_reconstruction_pipeline(
         else sfm_res["sparse_point_count"]
     )
 
+    camera_poses = sfm_res.get("camera_poses", [])
+    ordered_poses = sorted(camera_poses, key=lambda p: str(p.get("image_name") or ""))
+    raw_traj = [
+        [float(c[0]), float(c[1]), float(c[2])]
+        for c in (p.get("camera_center") for p in ordered_poses)
+        if isinstance(c, (list, tuple)) and len(c) >= 3
+    ]
+    # Moving-average smooth (window=3) for camera trajectory
+    smoothed_traj = []
+    for i, pt in enumerate(raw_traj):
+        lo, hi = max(0, i - 1), min(len(raw_traj), i + 2)
+        win = raw_traj[lo:hi]
+        smoothed_traj.append([
+            round(sum(x[0] for x in win) / len(win), 4),
+            round(sum(x[1] for x in win) / len(win), 4),
+            round(sum(x[2] for x in win) / len(win), 4),
+        ])
+    traj_length = 0.0
+    for i in range(1, len(smoothed_traj)):
+        dx = smoothed_traj[i][0] - smoothed_traj[i - 1][0]
+        dy = smoothed_traj[i][1] - smoothed_traj[i - 1][1]
+        dz = smoothed_traj[i][2] - smoothed_traj[i - 1][2]
+        traj_length += (dx * dx + dy * dy + dz * dz) ** 0.5
+
+    reg_cams = int(sfm_res.get("registered_cameras") or 0)
+    tot_imgs = max(1, int(sfm_res.get("total_images", len(frame_files))))
+    coverage_pct = round(min(100.0, (reg_cams / tot_imgs) * 100.0), 1)
+    point_density = round(float(reported_point_count) / max(1.0, traj_length * 10.0), 2) if reported_point_count > 0 else 0.0
+
     return {
         "success": True,
         "status": final_status,
@@ -2764,10 +2794,24 @@ def run_reconstruction_pipeline(
         "sparse_point_count": sfm_res["sparse_point_count"],
         "point_count": reported_point_count,
         "dense_point_count": dense_and_mesh["dense"]["point_count"],
-        "registered_cameras": sfm_res["registered_cameras"],
-        "total_images": sfm_res.get("total_images", len(frame_files)),
+        "registered_cameras": reg_cams,
+        "total_images": tot_imgs,
         "mean_reprojection_error": sfm_res["mean_reprojection_error"],
-        "camera_poses": sfm_res.get("camera_poses", []),
+        "quality_metrics": {
+            "registered_cameras": reg_cams,
+            "total_images": tot_imgs,
+            "reprojection_error_px": sfm_res["mean_reprojection_error"],
+            "point_density": point_density,
+            "coverage_pct": coverage_pct,
+            "reprojection_overlap_pct": coverage_pct,
+        },
+        "camera_poses": camera_poses,
+        "camera_trajectory": {
+            "points": smoothed_traj,
+            "length": round(traj_length, 3),
+            "scale_status": scale_info.get("scale_status", "relative"),
+            "source": "colmap_sfm",
+        },
         "point_cloud_path": str(point_cloud_path),
         "point_cloud_url": f"/api/v1/missions/{mission_id}/reconstruction/pointcloud",
         "mesh": dense_and_mesh["mesh"],

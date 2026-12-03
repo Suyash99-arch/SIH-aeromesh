@@ -14,6 +14,7 @@ from __future__ import annotations
 import gc
 import hashlib
 import logging
+import os
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -219,7 +220,7 @@ def densify_depth_aligned_to_sfm(
                 del inputs, outputs
                 gc.collect()
 
-            cfw = colmap_img.cam_from_world()
+            cfw = colmap_img.cam_from_world() if callable(colmap_img.cam_from_world) else colmap_img.cam_from_world
             r_mat = cfw.rotation.matrix()
             t_vec = cfw.translation
             cam = recon.cameras[colmap_img.camera_id]
@@ -269,10 +270,11 @@ def densify_depth_aligned_to_sfm(
             metric_depth = np.clip(metric_depth, z_min, z_max)
 
             # Scale camera intrinsics to depth map resolution (dw, dh)
+            cam_model_name = getattr(cam, "model_name", None) or getattr(getattr(cam, "model", None), "name", "")
             fx = cam.params[0] * (dw / float(cw))
-            fy = (cam.params[1] if len(cam.params) > 3 and cam.model_name in ("PINHOLE", "OPENCV") else cam.params[0]) * (dh / float(ch))
-            cx = (cam.params[1] if cam.model_name == "SIMPLE_RADIAL" else cam.params[2]) * (dw / float(cw))
-            cy = (cam.params[2] if cam.model_name == "SIMPLE_RADIAL" else cam.params[3]) * (dh / float(ch))
+            fy = (cam.params[1] if len(cam.params) > 3 and cam_model_name in ("PINHOLE", "OPENCV") else cam.params[0]) * (dh / float(ch))
+            cx = (cam.params[1] if cam_model_name == "SIMPLE_RADIAL" else cam.params[2]) * (dw / float(cw))
+            cy = (cam.params[2] if cam_model_name == "SIMPLE_RADIAL" else cam.params[3]) * (dh / float(ch))
 
             aligned_frames.append({
                 "name": colmap_img.name,

@@ -6347,10 +6347,11 @@ def run_full_pipeline_task(
             progress_percent=68,
             message="Structure-from-Motion bundle adjustment & Poisson surface meshing",
         )
+        configured_sfm_frames = int(os.getenv("RECON_MAX_FRAMES") or os.getenv("SFM_MAX_FRAMES") or "48")
         reconstruction_result = run_reconstruction_for_mission(
             mission_id,
             video_path,
-            max_frames=40,
+            max_frames=max(10, configured_sfm_frames),
             reconstruction_quality=reconstruction_quality,
         )
         completed_stages.append("reconstruction")
@@ -8106,7 +8107,7 @@ async def fuse_mission_objects_3d(mission_id: str, reprojection_threshold_px: fl
 @app.get("/api/v1/missions/{mission_id}/reconstruction/pointcloud")
 @app.get("/api/missions/{mission_id}/reconstruction/pointcloud")
 @app.get("/missions/{mission_id}/reconstruction/pointcloud")
-async def get_mission_pointcloud(mission_id: str, type: Optional[str] = Query(None), download: Optional[bool] = Query(False)):
+async def get_mission_pointcloud(mission_id: str, type: Optional[str] = Query(None), download: Optional[bool] = Query(False), format: Optional[str] = Query(None)):
     """Serve the generated PLY point cloud (sparse or dense) for a mission if it exists."""
     mission = MissionData(mission_id)
     if not mission.data:
@@ -8115,6 +8116,21 @@ async def get_mission_pointcloud(mission_id: str, type: Optional[str] = Query(No
     m_id = mission.mission_id
     pointcloud_path = get_reconstruction_pointcloud_path(m_id, pointcloud_type=type, download=download)
     if not pointcloud_path or not pointcloud_path.exists():
+        storage = get_storage(DATA_DIR / "objects")
+        if not hasattr(storage, "_path"):
+            pc_key = (mission.data.get("assets") or {}).get("point_cloud_key")
+            cands = (
+                [f"missions/{m_id}/reconstruction/model/dense_point_cloud_preview.ply", f"missions/{m_id}/reconstruction/model/dense_point_cloud.ply", pc_key]
+                if type == "dense"
+                else [pc_key, f"missions/{m_id}/reconstruction/model/point_cloud.ply"]
+            )
+            for cand_key in cands:
+                if cand_key and storage.exists(cand_key):
+                    signed = storage.signed_url(cand_key)
+                    if str(format or "").lower() == "json":
+                        return {"success": True, "url": signed, "direct": True}
+                    from fastapi.responses import RedirectResponse
+                    return RedirectResponse(url=signed, status_code=307)
         return get_artifact_status_response(mission, "pointcloud")
 
     return FileResponse(
@@ -8135,7 +8151,7 @@ async def get_mission_dense_pointcloud(mission_id: str, download: Optional[bool]
 @app.get("/api/v1/missions/{mission_id}/reconstruction/mesh")
 @app.get("/api/missions/{mission_id}/reconstruction/mesh")
 @app.get("/missions/{mission_id}/reconstruction/mesh")
-async def get_mission_mesh(mission_id: str):
+async def get_mission_mesh(mission_id: str, format: Optional[str] = Query(None)):
     """Serve the generated 3D surface mesh (GLB/OBJ/PLY) for a mission if it exists."""
     mission = MissionData(mission_id)
     if not mission.data:
@@ -8153,8 +8169,11 @@ async def get_mission_mesh(mission_id: str):
                 f"missions/{m_id}/reconstruction/model/mesh.glb",
             ]:
                 if cand_key and storage.exists(cand_key):
+                    signed = storage.signed_url(cand_key)
+                    if str(format or "").lower() == "json":
+                        return {"success": True, "url": signed, "direct": True}
                     from fastapi.responses import RedirectResponse
-                    return RedirectResponse(url=storage.signed_url(cand_key), status_code=307)
+                    return RedirectResponse(url=signed, status_code=307)
         return get_artifact_status_response(mission, "mesh")
 
     with open(mesh_path, "rb") as f:
