@@ -6548,6 +6548,8 @@ def run_full_pipeline_task(
                 "scale": reconstruction_result.get("scale", {}),
                 "substage_timings": reconstruction_result.get("substage_timings", {}),
                 "sfm_attempts": reconstruction_result.get("sfm_attempts", []),
+                "camera_trajectory": reconstruction_result.get("camera_trajectory"),
+                "quality_metrics": reconstruction_result.get("quality_metrics"),
             },
             "objects_3d": fusion_result.get("objects", []),
             "semantic_scene": fusion_result.get("semantic_scene", {}),
@@ -8122,7 +8124,7 @@ async def get_mission_pointcloud(mission_id: str, type: Optional[str] = Query(No
             cands = (
                 [f"missions/{m_id}/reconstruction/model/dense_point_cloud_preview.ply", f"missions/{m_id}/reconstruction/model/dense_point_cloud.ply", pc_key]
                 if type == "dense"
-                else [pc_key, f"missions/{m_id}/reconstruction/model/point_cloud.ply"]
+                else [pc_key, f"missions/{m_id}/reconstruction/model/point_cloud.ply", f"missions/{m_id}/reconstruction/model/dense_point_cloud_preview.ply"]
             )
             for cand_key in cands:
                 if cand_key and storage.exists(cand_key):
