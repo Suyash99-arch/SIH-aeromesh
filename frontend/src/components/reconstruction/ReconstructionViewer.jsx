@@ -167,6 +167,41 @@ export function sanitizeBufferGeometry(geom) {
  * Visualizes dense or sparse photogrammetric point clouds using PLY format.
  * Includes complete GPU memory disposal on mission/URL change or component unmount.
  */
+async function fetchBinaryAssetWithoutRedirectAuth(url) {
+  const isApiEndpoint = url.includes("/reconstruction/mesh") || url.includes("/reconstruction/pointcloud");
+  if (isApiEndpoint) {
+    const sep = url.includes("?") ? "&" : "?";
+    const metaUrl = `${url}${sep}format=json&_t=${Date.now()}`;
+    const res = await apiFetch(metaUrl, { headers: getAuthHeaders(), cache: "no-store" });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} fetching asset`);
+    }
+    const ctype = (res.headers.get("content-type") || "").toLowerCase();
+    if (ctype.includes("application/json")) {
+      const data = await res.json();
+      if (data?.url) {
+        // Fetch presigned B2/S3 URL directly WITHOUT forwarding Authorization or custom headers (CORS-safe)
+        const directRes = await fetch(data.url, { mode: "cors", cache: "no-store" });
+        if (!directRes.ok) {
+          throw new Error(`HTTP ${directRes.status} fetching direct object`);
+        }
+        return await directRes.arrayBuffer();
+      }
+      throw new Error(data?.detail || data?.message || "Asset unavailable");
+    }
+    return await res.arrayBuffer();
+  }
+  const isExternal = /^https?:\/\//i.test(url) && !url.startsWith(window.location.origin);
+  const fetchUrl = url.includes("?") ? `${url}&_t=${Date.now()}` : `${url}?_t=${Date.now()}`;
+  const res = isExternal
+    ? await fetch(fetchUrl, { mode: "cors", cache: "no-store" })
+    : await apiFetch(fetchUrl, { headers: getAuthHeaders(), cache: "no-store" });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return await res.arrayBuffer();
+}
+
 function RealPointCloud({ url, onBoundsComputed, pointSize = 0.22 }) {
   const [geometry, setGeometry] = useState(null);
   const currentGeometryRef = useRef(null);
@@ -209,10 +244,7 @@ function RealPointCloud({ url, onBoundsComputed, pointSize = 0.22 }) {
           buffer = cached.buffer;
           cachedBounds = cached.bounds;
         } else {
-          const fetchUrl = url.includes("?") ? `${url}&_t=${Date.now()}` : `${url}?_t=${Date.now()}`;
-          const res = await apiFetch(fetchUrl, { headers: getAuthHeaders(), cache: "no-store" });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          buffer = await res.arrayBuffer();
+          buffer = await fetchBinaryAssetWithoutRedirectAuth(url);
           if (!active) return;
         }
 
@@ -366,12 +398,7 @@ function RealMesh({ url, mode, onBoundsComputed, onError }) {
           buffer = cached.buffer;
           cachedBounds = cached.bounds;
         } else {
-          const fetchUrl = url.includes("?") ? `${url}&_t=${Date.now()}` : `${url}?_t=${Date.now()}`;
-          const res = await apiFetch(fetchUrl, { headers: getAuthHeaders(), cache: "no-store" });
-          if (!res.ok) {
-            throw new Error(`HTTP ${res.status} fetching mesh`);
-          }
-          buffer = await res.arrayBuffer();
+          buffer = await fetchBinaryAssetWithoutRedirectAuth(url);
           if (!active) return;
         }
 
@@ -1743,23 +1770,25 @@ export default function ReconstructionViewer({
   );
 
   const mId = mission?.id || null;
-  const [artifactsStatus, setArtifactsStatus] = useState(null);
+  const [artifactsState, setArtifactsState] = useState({ missionId: null, artifacts: null });
 
   useEffect(() => {
     let active = true;
+    // Immediately clear previous mission's artifact URLs so switching missions never requests a stale ID
+    setArtifactsState({ missionId: mId, artifacts: null });
     if (mId) {
       fetchArtifactsStatus(mId).then((res) => {
         if (active && res?.artifacts) {
-          setArtifactsStatus(res.artifacts);
+          setArtifactsState({ missionId: mId, artifacts: res.artifacts });
         }
       });
-    } else {
-      setArtifactsStatus(null);
     }
     return () => {
       active = false;
     };
   }, [mId]);
+
+  const artifactsStatus = artifactsState.missionId === mId ? artifactsState.artifacts : null;
 
   // Requirement 5: Call GET /api/v1/missions/{id}/artifacts first.
   // Do not request files that the artifacts endpoint says are not ready.
@@ -1829,10 +1858,19 @@ export default function ReconstructionViewer({
     mission?.reconstruction?.tier_used ||
     null;
 
+  const isApproxGeom = Boolean(
+    mission?.reconstruction?.is_approximate ?? reconstructionMeta?.is_approximate ?? (tierUsed === 3 || tierUsed === 4)
+  );
   const qualityLabel =
     reconstructionMeta?.quality_label ||
     mission?.reconstruction?.quality_label ||
-    (tierUsed === 4 ? "Sparse" : tierUsed === 3 ? "Monocular" : tierUsed ? "Full" : null);
+    (isApproxGeom
+      ? "Approximate / Proxy Geometry"
+      : hasMesh
+        ? "Real surface mesh"
+        : hasPointCloud
+          ? "Sparse only"
+          : null);
 
   const scaleModeLabel =
     scaleStatus === "METRIC_SCALE" || scaleStatus === "METRIC_CALIBRATED" || scaleStatus === "ABSOLUTE_SCALE"
@@ -1873,7 +1911,10 @@ export default function ReconstructionViewer({
   const meshFaceCount = Number(
     mission?.reconstruction?.mesh_faces ?? reconstructionMeta?.mesh_faces ?? reconstructionMeta?.mesh?.faces ?? 0
   );
-  const usePointCloudFallback = meshFaceCount > 300000 && hasPointCloud;
+  const deviceMemGb = typeof navigator !== "undefined" ? Number(navigator.deviceMemory || 8) : 8;
+  const deviceCores = typeof navigator !== "undefined" ? Number(navigator.hardwareConcurrency || 4) : 4;
+  const faceThreshold = deviceMemGb >= 16 && deviceCores >= 8 ? 450000 : deviceMemGb <= 4 ? 150000 : 300000;
+  const usePointCloudFallback = meshFaceCount > faceThreshold && hasPointCloud;
   const safeMeshUrl = usePointCloudFallback ? null : meshUrl;
   const safeLayers = usePointCloudFallback ? { ...effectiveLayers, pointCloud: true } : effectiveLayers;
 
