@@ -133,56 +133,7 @@ class ByteTrackAdapter:
     def track(self, detections_by_frame: Iterable[Iterable[DetectionRecord]], min_hits: int | None = None) -> list[TrackRecord]:
         for frame_detections in detections_by_frame:
             self.update_frame(frame_detections)
-        return finalize_tracks(self.completed + self.active, min_hits=min_hits)
-
-
-def finalize_tracks(tracks: list[TrackRecord], min_hits: int | None = None) -> list[TrackRecord]:
-    """Resolve confidence-weighted majority class per track and drop tracks shorter than min_hits."""
-    req_hits = max(1, int(os.getenv("TRACK_MIN_HITS", "2")) if min_hits is None else int(min_hits))
-    kept: list[TrackRecord] = []
-    for t in tracks:
-        if t.class_votes:
-            t.class_name = max(t.class_votes.items(), key=lambda kv: kv[1])[0]
-        if t.detection_count >= req_hits:
-            kept.append(t)
-    return kept
-
-
-def classify_track_motion_compensated(
-    observations: list[dict[str, Any]],
-    camera_motions: dict[str, CameraMotion] | None = None,
-    threshold_px: float | None = None,
-) -> tuple[str, float]:
-    """Classify STATIC vs MOVING from residual 2D motion after ego-motion compensation (class-agnostic)."""
-    if len(observations) < 2:
-        return "STATIC", 0.5
-    thresh = float(os.getenv("MOTION_COMPENSATED_PX_THRESHOLD", "12.0")) if threshold_px is None else float(threshold_px)
-    motions = camera_motions or {}
-
-    net_dx = 0.0
-    net_dy = 0.0
-    step_disps: list[float] = []
-    for i in range(1, len(observations)):
-        b_prev = observations[i - 1].get("bbox") or [0, 0, 0, 0]
-        b_curr = observations[i].get("bbox") or [0, 0, 0, 0]
-        cx0, cy0 = (b_prev[0] + b_prev[2]) / 2.0, (b_prev[1] + b_prev[3]) / 2.0
-        cx1, cy1 = (b_curr[0] + b_curr[2]) / 2.0, (b_curr[1] + b_curr[3]) / 2.0
-        fid = str(observations[i].get("frame_id") or "")
-        cm = motions.get(fid)
-        cam_dx = cm.dx if (cm is not None and cm.success) else 0.0
-        cam_dy = cm.dy if (cm is not None and cm.success) else 0.0
-        rdx = (cx1 - cx0) - cam_dx
-        rdy = (cy1 - cy0) - cam_dy
-        net_dx += rdx
-        net_dy += rdy
-        step_disps.append((rdx * rdx + rdy * rdy) ** 0.5)
-
-    net_disp = (net_dx * net_dx + net_dy * net_dy) ** 0.5
-    if net_disp >= thresh:
-        conf = min(0.99, 0.55 + 0.45 * min(1.0, (net_disp - thresh) / max(1.0, thresh)))
-        return "MOVING", round(conf, 3)
-    conf = min(0.99, 0.55 + 0.45 * (1.0 - net_disp / max(1.0, thresh)))
-    return "STATIC", round(conf, 3)
+        return finalize_tracks(self.completed + self.active, min_hits=1 if min_hits is None and "TRACK_MIN_HITS" not in os.environ else min_hits)
 
     def _best_track(
         self,
@@ -244,6 +195,51 @@ def classify_track_motion_compensated(
                     best_score = score
                     best = track
         return best
+
+
+def finalize_tracks(tracks: list[TrackRecord], min_hits: int | None = None) -> list[TrackRecord]:
+    """Resolve confidence-weighted majority class per track and drop tracks shorter than min_hits."""
+    req_hits = max(1, int(os.getenv("TRACK_MIN_HITS", "2")) if min_hits is None else int(min_hits))
+    kept: list[TrackRecord] = []
+    for t in tracks:
+        if t.class_votes:
+            t.class_name = max(t.class_votes.items(), key=lambda kv: kv[1])[0]
+        if t.detection_count >= req_hits:
+            kept.append(t)
+    return kept
+
+
+def classify_track_motion_compensated(
+    observations: list[dict[str, Any]],
+    camera_motions: dict[str, CameraMotion] | None = None,
+    threshold_px: float | None = None,
+) -> tuple[str, float]:
+    """Classify STATIC vs MOVING from residual 2D motion after ego-motion compensation (class-agnostic)."""
+    if len(observations) < 2:
+        return "STATIC", 0.5
+    thresh = float(os.getenv("MOTION_COMPENSATED_PX_THRESHOLD", "12.0")) if threshold_px is None else float(threshold_px)
+    motions = camera_motions or {}
+
+    net_dx = 0.0
+    net_dy = 0.0
+    for i in range(1, len(observations)):
+        b_prev = observations[i - 1].get("bbox") or [0, 0, 0, 0]
+        b_curr = observations[i].get("bbox") or [0, 0, 0, 0]
+        cx0, cy0 = (b_prev[0] + b_prev[2]) / 2.0, (b_prev[1] + b_prev[3]) / 2.0
+        cx1, cy1 = (b_curr[0] + b_curr[2]) / 2.0, (b_curr[1] + b_curr[3]) / 2.0
+        fid = str(observations[i].get("frame_id") or "")
+        cm = motions.get(fid)
+        cam_dx = cm.dx if (cm is not None and cm.success) else 0.0
+        cam_dy = cm.dy if (cm is not None and cm.success) else 0.0
+        net_dx += (cx1 - cx0) - cam_dx
+        net_dy += (cy1 - cy0) - cam_dy
+
+    net_disp = (net_dx * net_dx + net_dy * net_dy) ** 0.5
+    if net_disp >= thresh:
+        conf = min(0.99, 0.55 + 0.45 * min(1.0, (net_disp - thresh) / max(1.0, thresh)))
+        return "MOVING", round(conf, 3)
+    conf = min(0.99, 0.55 + 0.45 * (1.0 - net_disp / max(1.0, thresh)))
+    return "STATIC", round(conf, 3)
 
 
 @dataclass

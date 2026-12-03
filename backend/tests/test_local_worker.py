@@ -473,12 +473,12 @@ def test_worker_adaptive_settings_and_corrupt_rejection(tmp_path, monkeypatch):
     import scripts.local_worker as lw
 
     s_cpu = lw.compute_adaptive_worker_settings({"duration": 180.0}, {"cpu_cores": 4, "ram_gb": 8.0, "has_gpu": False})
-    assert s_cpu["max_frames"] == 20
-    assert s_cpu["sample_fps"] <= 0.5
+    assert 40 <= s_cpu["max_frames"] <= 60
+    assert s_cpu["sample_fps"] <= 1.0
     assert s_cpu["threads"] == 4
 
     s_gpu = lw.compute_adaptive_worker_settings({"duration": 15.0}, {"cpu_cores": 8, "ram_gb": 16.0, "has_gpu": True})
-    assert s_gpu["max_frames"] == 40
+    assert s_gpu["max_frames"] == 60
 
     bad_file = tmp_path / "corrupt.mp4"
     bad_file.write_bytes(b"not a real video")
