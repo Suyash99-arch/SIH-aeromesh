@@ -93,24 +93,25 @@ def compute_adaptive_worker_settings(probe: dict[str, Any], hw: dict[str, Any]) 
     has_gpu = bool(hw.get("has_gpu") or hw.get("cuda_available"))
 
     if has_gpu:
-        max_frames = 40
-        base_fps = 2.0
-    elif ram_gb < 8.0 or cpu_cores <= 4:
-        max_frames = 20
-        base_fps = 1.0
-    else:
+        max_frames = 60
+        base_fps = 2.5
+    elif ram_gb < 6.0 or cpu_cores <= 2:
         max_frames = 30
         base_fps = 1.5
+    else:
+        # CPU-only laptop with >= 8 GB RAM: target 40-60 parallax-selected frames for SfM overlap
+        max_frames = max(40, min(60, int(round(duration * 1.5)))) if duration >= 15.0 else 40
+        base_fps = 2.0
 
     if duration > 120.0:
-        sample_fps = max(0.25, round(max_frames / duration, 2))
+        sample_fps = max(0.5, round(max_frames / duration, 2))
     elif duration > 45.0:
-        sample_fps = max(0.5, round(min(base_fps, max_frames / duration), 2))
+        sample_fps = max(0.8, round(min(base_fps, max_frames / duration), 2))
     else:
         sample_fps = base_fps
 
     threads = min(cpu_cores, 4 if ram_gb < 8.0 else 8)
-    est_seconds = round(max(15.0, (max_frames * (0.8 if has_gpu else 2.5)) + (duration * 0.4)), 1)
+    est_seconds = round(max(20.0, (max_frames * (0.8 if has_gpu else 3.0)) + (duration * 0.4)), 1)
     return {
         "max_frames": max_frames,
         "sample_fps": sample_fps,

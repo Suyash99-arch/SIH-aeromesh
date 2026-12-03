@@ -505,6 +505,8 @@ def build_canonical_mission_summary(
             "is_approximate": bool(recon_meta.get("is_approximate")) if isinstance(recon_meta, dict) else False,
             "quality_label": (recon_meta.get("quality_label") if isinstance(recon_meta, dict) else None)
             or ("Approximate / Proxy Geometry" if (isinstance(recon_meta, dict) and recon_meta.get("is_approximate")) else None),
+            "quality_metrics": recon_meta.get("quality_metrics") if isinstance(recon_meta, dict) else None,
+            "camera_trajectory": recon_meta.get("camera_trajectory") if isinstance(recon_meta, dict) else None,
         },
         "geospatial": {
             "is_georeferenced": is_georeferenced,

@@ -6347,10 +6347,11 @@ def run_full_pipeline_task(
             progress_percent=68,
             message="Structure-from-Motion bundle adjustment & Poisson surface meshing",
         )
+        configured_sfm_frames = int(os.getenv("RECON_MAX_FRAMES") or os.getenv("SFM_MAX_FRAMES") or "48")
         reconstruction_result = run_reconstruction_for_mission(
             mission_id,
             video_path,
-            max_frames=40,
+            max_frames=max(10, configured_sfm_frames),
             reconstruction_quality=reconstruction_quality,
         )
         completed_stages.append("reconstruction")
