@@ -203,8 +203,21 @@ def _default_pipeline_runner(
     from backend.status import build_mission_pipeline_state
     from backend.video_ingest import probe_video
 
+    import sys
     db_mod._cached_engine = None
     db_mod._cached_db_url = None
+    for mod_name in (
+        "backend.reconstruction",
+        "backend.fuse_mission_3d",
+        "backend.damage_detection",
+        "backend.entry_exit",
+        "backend.object_detail",
+        "backend.reporting",
+        "backend.scenes",
+        "backend.eta_engine",
+    ):
+        if mod_name in sys.modules:
+            importlib.reload(sys.modules[mod_name])
     importlib.reload(main_mod)
     eng = db_mod.get_configured_engine()
     if eng is not None:
@@ -297,6 +310,12 @@ def _default_pipeline_runner(
         time.sleep(1.0)
 
     worker_thread.join(timeout=10.0)
+    refreshed_m = main_mod.MissionData(local_mid).data
+    if isinstance(refreshed_m, dict) and refreshed_m:
+        pipe_backup = final_m.get("pipeline")
+        final_m = refreshed_m
+        if pipe_backup is not None and "pipeline" not in final_m:
+            final_m["pipeline"] = pipe_backup
     frames_dir_exists = (main_mod.MISSIONS_DIR / local_mid / "reconstruction" / "frames").is_dir()
     if task_error:
         raise RuntimeError(f"[{last_stage}] {task_error[0]}") from task_error[0]
@@ -522,6 +541,8 @@ def _publish_bundle(
                     )
                     skey = info["storage_key"]
                     if rel.endswith("point_cloud.ply"):
+                        uploaded_assets["point_cloud_key"] = skey
+                    elif rel.endswith("dense_point_cloud_preview.ply") and "point_cloud_key" not in uploaded_assets:
                         uploaded_assets["point_cloud_key"] = skey
                 except Exception as opt_put_exc:
                     logger.warning("Skipping optional artifact %s for %s: %s", rel, mission_id, opt_put_exc)
