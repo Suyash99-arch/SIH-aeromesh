@@ -59,7 +59,20 @@ sudo systemctl enable --now aeromesh-worker
 sudo journalctl -u aeromesh-worker -f
 ```
 
-## 4. Windows Auto-Start (Optional Laptop Fallback)
+## 4. Optional GPU Worker Mode (Colab / RunPod / CUDA VM)
+
+The exact same `scripts/local_worker.py` automatically detects CUDA GPUs via `backend/hardware.py` (`detect_compute_hardware()`) and switches YOLO, Depth Anything V2, and dense MVS/SfM to GPU acceleration when `torch.cuda.is_available()` is `True`:
+
+```bash
+# On a CUDA VM / RunPod / Colab:
+pip install -r requirements-local.txt  # pulls CUDA-enabled PyTorch wheels on Linux
+export PROD_API_URL="https://sih-aeromesh.onrender.com/api/v1"
+export WORKER_TOKEN="<your-worker-token>"
+export WORKER_ID="gpu-worker-1"
+python scripts/local_worker.py
+```
+
+## 5. Windows Auto-Start (Optional Laptop Fallback)
 
 On Windows, you can also register the worker to start automatically at sign-in:
 
