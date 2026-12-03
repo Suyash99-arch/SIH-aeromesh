@@ -807,3 +807,105 @@ def test_claim_presign_publish_jpg_and_retry_without_rerun(tmp_path, monkeypatch
 
     if db_mod._cached_engine:
         db_mod._cached_engine.dispose()
+
+
+def test_optional_artifact_skip_network_retry_and_proxy_completion(tmp_path, monkeypatch):
+    import httpx
+    import scripts.local_worker as lw
+
+    main_mod, db_mod, _ = _setup_light_app(tmp_path, monkeypatch)
+    monkeypatch.setattr(lw.time, "sleep", lambda *_a: None)
+    pending_root = tmp_path / "pending_opt"
+    monkeypatch.setenv("WORKER_PENDING_DIR", str(pending_root))
+    s3_store = {}
+
+    class FakeB2Storage:
+        def presign_put_url(self, key, content_type="application/octet-stream", expires_in=3600):
+            return f"https://fake-b2.local/put/{key}"
+
+        def presign_get_url(self, key, expires_in=900):
+            return f"https://fake-b2.local/get/{key}"
+
+        def signed_url(self, key, expires_in=3600):
+            return f"https://fake-b2.local/get/{key}"
+
+        def head_object(self, key):
+            if key not in s3_store:
+                raise KeyError("404")
+            return {"size_bytes": len(s3_store[key]), "content_type": "application/octet-stream", "etag": "e1"}
+
+        def exists(self, key):
+            return key in s3_store
+
+        def get_size(self, key):
+            return len(s3_store[key])
+
+    monkeypatch.setattr(main_mod, "get_storage", lambda *_a, **_kw: FakeB2Storage())
+
+    with TestClient(main_mod.app) as client:
+        admin_hdr = {"X-Worker-Admin-Token": "admin-boot-secret"}
+        wtok = client.post("/api/v1/admin/worker-tokens", json={"name": "w-opt"}, headers=admin_hdr).json()["token"]
+        guest = client.post("/api/v1/auth/guest").json()
+        ghdr = {"Authorization": f"Bearer {guest['access_token']}"}
+
+        mid = client.post("/api/v1/missions?name=Optional+Skip+Proxy", headers=ghdr).json()["mission"]["id"]
+        src_key = f"missions/{mid}/original/clip.mp4"
+        s3_store[src_key] = b"0" * 1024
+        assert client.post(
+            f"/api/v1/missions/{mid}/upload/complete",
+            json={"storage_key": src_key, "filename": "clip.mp4"},
+            headers=ghdr,
+        ).status_code == 200
+
+        def proxy_runner(*, mission_id, video_path, work_dir, hw, progress_cb):
+            staged = work_dir / "staged"
+            (staged / "proxy").mkdir(parents=True, exist_ok=True)
+            (staged / "damage_frames").mkdir(parents=True, exist_ok=True)
+            (staged / "reconstruction" / "model").mkdir(parents=True, exist_ok=True)
+            (staged / "mission.json").write_text(json.dumps({"id": mission_id, "frames": 10, "duration": "00:05"}), encoding="utf-8")
+            (staged / "detections.json").write_text(json.dumps({"total_detections": 1, "detections": [{"id": 1}], "tracks": []}), encoding="utf-8")
+            (staged / "semantic_scene.json").write_text(json.dumps({"objects_3d": []}), encoding="utf-8")
+            (staged / "reconstruction" / "reconstruction_metadata.json").write_text(
+                json.dumps({"total_images": 10, "registered_cameras": 1, "tier_used": 4, "is_approximate": True}),
+                encoding="utf-8",
+            )
+            (staged / "proxy" / "video_proxy.mp4").write_bytes(b"proxy-mp4")
+            (staged / "damage_frames" / "damage_00000.jpg").write_bytes(b"jpg-bytes")
+            (staged / "reconstruction" / "model" / "mesh.glb").write_bytes(b"glb-bytes")
+            return {"staged_dir": staged, "stage_timings": {"stage_1_video_validation": 0.2}}
+
+        req_attempts = {"mesh": 0}
+
+        def transport(request: httpx.Request) -> httpx.Response:
+            u = str(request.url)
+            if u.startswith("https://fake-b2.local/get/"):
+                return httpx.Response(200, content=s3_store[src_key])
+            if u.startswith("https://fake-b2.local/put/"):
+                key = u.split("https://fake-b2.local/put/", 1)[1]
+                # Optional .jpg always fails -> should be skipped with warning
+                if key.endswith(".jpg"):
+                    return httpx.Response(503, text="optional jpg failed")
+                # Required mesh.glb fails once with network error (getaddrinfo failed), then succeeds on retry
+                if key.endswith("mesh.glb"):
+                    req_attempts["mesh"] += 1
+                    if req_attempts["mesh"] == 1:
+                        raise httpx.ConnectError("getaddrinfo failed")
+                s3_store[key] = request.content
+                return httpx.Response(200, headers={"ETag": '"e1"'})
+            r = client.request(request.method, request.url.path + (f"?{request.url.query.decode()}" if request.url.query else ""), content=request.content, headers=dict(request.headers))
+            return httpx.Response(r.status_code, content=r.content, headers=dict(r.headers))
+
+        hw = {"summary": "CPU", "cpu_cores": 4, "ram_gb": 16.0, "has_gpu": False}
+        with httpx.Client(transport=httpx.MockTransport(transport)) as hc:
+            ok = lw.process_one_job(hc, api_url="http://testserver/api/v1", worker_token=wtok, worker_id="w-opt", hostname="host", hw=hw, max_size_mb=500, pipeline_runner=proxy_runner)
+            assert ok is True
+        assert req_attempts["mesh"] == 2
+        assert not (pending_root / mid).exists()
+
+        final_m = client.get(f"/api/v1/missions/{mid}", headers=ghdr).json()["mission"]
+        assert final_m["pipeline"]["state"] == "COMPLETED"
+        assert final_m["reconstruction"]["quality_label"] == "Approximate / Proxy Geometry"
+        assert final_m["assets"]["mesh_key"].endswith("mesh.glb")
+
+    if db_mod._cached_engine:
+        db_mod._cached_engine.dispose()
