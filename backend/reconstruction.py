@@ -2776,21 +2776,34 @@ def run_reconstruction_pipeline(
 
     reg_cams = int(sfm_res.get("registered_cameras") or 0)
     tot_imgs = max(1, int(sfm_res.get("total_images", len(frame_files))))
-    coverage_pct = round(min(100.0, (reg_cams / tot_imgs) * 100.0), 1)
-    point_density = round(float(reported_point_count) / max(1.0, traj_length * 10.0), 2) if reported_point_count > 0 else 0.0
+    reg_ratio = reg_cams / float(tot_imgs)
+    reproj_err = float(sfm_res.get("mean_reprojection_error") or 0.0)
+    coverage_pct = round(min(100.0, reg_ratio * 100.0), 1)
+    point_density = (
+        round(float(reported_point_count) / traj_length, 2)
+        if reported_point_count > 0 and traj_length > 0.0
+        else None
+    )
+
+    if low_registration or reproj_err > 2.5:
+        honest_quality_label = "Approximate / Partial SfM"
+    elif mesh_available and reg_ratio >= 0.85 and reproj_err <= 1.5:
+        honest_quality_label = "Full"
+    elif reg_ratio < 0.85 or reproj_err > 1.5:
+        honest_quality_label = "Partial"
+    elif dense_and_mesh["dense"].get("point_count", 0) > 0:
+        honest_quality_label = "Dense"
+    else:
+        honest_quality_label = "Sparse"
 
     return {
         "success": True,
         "status": final_status,
         "engine": "pycolmap_authoritative",
         "tier_used": sfm_res.get("tier_used", 1),
-        "is_approximate": bool(low_registration),
+        "is_approximate": bool(low_registration or reproj_err > 2.5),
         "geometry_source": "partial_sfm" if low_registration else "colmap_sfm",
-        "quality_label": (
-            "Approximate / Partial SfM"
-            if low_registration
-            else ("Full" if mesh_available else ("Dense" if dense_and_mesh["dense"].get("point_count", 0) > 0 else "Sparse"))
-        ),
+        "quality_label": honest_quality_label,
         "sparse_point_count": sfm_res["sparse_point_count"],
         "point_count": reported_point_count,
         "dense_point_count": dense_and_mesh["dense"]["point_count"],

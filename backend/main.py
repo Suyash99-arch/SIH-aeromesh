@@ -2861,11 +2861,14 @@ async def get_mission(mission_id: str, request: Request, current_user: Optional[
         merged_recon = {**(existing_recon if isinstance(existing_recon, dict) else {}), **recon_meta}
         if not merged_recon.get("point_count"):
             merged_recon["point_count"] = merged_recon.get("sparse_point_count", 0)
+        _normalize_reconstruction_payload(merged_recon, m_id)
         mission_dict["reconstruction"] = merged_recon
-        if "point_cloud_url" in recon_meta and not assets.get("pointCloud"):
-            assets["pointCloud"] = recon_meta["point_cloud_url"]
-        if "mesh_url" in recon_meta and not assets.get("mesh"):
-            assets["mesh"] = recon_meta["mesh_url"]
+        if merged_recon.get("point_cloud_url") and not assets.get("pointCloud"):
+            assets["pointCloud"] = merged_recon["point_cloud_url"]
+        if merged_recon.get("mesh_url") and not assets.get("mesh"):
+            assets["mesh"] = merged_recon["mesh_url"]
+    elif isinstance(mission_dict.get("reconstruction"), dict):
+        _normalize_reconstruction_payload(mission_dict["reconstruction"], m_id)
     
     if not assets.get("pointCloud"):
         assets["pointCloud"] = f"/api/v1/missions/{m_id}/reconstruction/pointcloud"
@@ -4776,6 +4779,41 @@ async def worker_job_presign(mission_id: str, request: Request, payload: Dict[st
     return {"success": True, "mode": "s3", "uploads": uploads}
 
 
+def _normalize_reconstruction_payload(recon: Dict[str, Any], mission_id: str) -> Dict[str, Any]:
+    """Rewrite any stale local_mid URLs to the canonical mission_id and backfill trajectory from camera_poses."""
+    if not isinstance(recon, dict):
+        return recon
+    mesh_info = recon.get("mesh") if isinstance(recon.get("mesh"), dict) else {}
+    if recon.get("mesh_url") or mesh_info.get("status") == "AVAILABLE":
+        recon["mesh_url"] = f"/api/v1/missions/{mission_id}/reconstruction/mesh"
+    if recon.get("point_cloud_url") or int(recon.get("point_count") or 0) > 0:
+        recon["point_cloud_url"] = f"/api/v1/missions/{mission_id}/reconstruction/pointcloud"
+    if recon.get("dense_point_cloud_url") or int(recon.get("dense_point_count") or 0) > 0:
+        recon["dense_point_cloud_url"] = f"/api/v1/missions/{mission_id}/reconstruction/pointcloud?type=dense"
+
+    poses = recon.get("camera_poses") or []
+    traj = recon.get("camera_trajectory")
+    if poses and (not isinstance(traj, dict) or not traj.get("points")):
+        ordered = sorted(poses, key=lambda p: str(p.get("image_name") or ""))
+        pts = [
+            [round(float(c[0]), 4), round(float(c[1]), 4), round(float(c[2]), 4)]
+            for c in (p.get("position") or p.get("camera_center") or p.get("center") for p in ordered)
+            if isinstance(c, (list, tuple)) and len(c) >= 3
+        ]
+        if pts:
+            t_len = 0.0
+            for i in range(1, len(pts)):
+                dx, dy, dz = pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]
+                t_len += (dx * dx + dy * dy + dz * dz) ** 0.5
+            recon["camera_trajectory"] = {
+                "points": pts,
+                "length": round(t_len, 3),
+                "scale_status": (recon.get("scale") or {}).get("scale_status", "RELATIVE_SCALE"),
+                "source": "colmap_sfm",
+            }
+    return recon
+
+
 @app.post("/api/v1/worker/jobs/{mission_id}/complete")
 @app.post("/api/worker/jobs/{mission_id}/complete")
 async def worker_job_complete(mission_id: str, request: Request, payload: Dict[str, Any]):
@@ -4831,6 +4869,7 @@ async def worker_job_complete(mission_id: str, request: Request, payload: Dict[s
         assets["video_proxy"] = f"/api/v1/missions/{mission_id}/video/proxy"
 
     recon_payload = dict(recon_meta or metadata.get("reconstruction") or mission.data.get("reconstruction") or {})
+    _normalize_reconstruction_payload(recon_payload, mission_id)
     recon_is_approx = bool(
         recon_payload.get("is_approximate")
         or int(recon_payload.get("tier_used") or 0) in (3, 4)
@@ -4840,6 +4879,38 @@ async def worker_job_complete(mission_id: str, request: Request, payload: Dict[s
         recon_payload["is_approximate"] = True
         recon_payload.setdefault("quality_label", "Approximate / Proxy Geometry")
     final_status = "partial" if recon_is_approx else "complete"
+    integrity_error: Optional[str] = None
+
+    if not hasattr(storage, "_path"):
+        mesh_exists = any(
+            bool(k) and storage.exists(k)
+            for k in (
+                assets.get("mesh_key"),
+                f"missions/{mission_id}/reconstruction/model/dense_mesh.glb",
+                f"missions/{mission_id}/reconstruction/model/mesh.glb",
+            )
+        )
+        pc_exists = any(
+            bool(k) and storage.exists(k)
+            for k in (
+                assets.get("point_cloud_key"),
+                f"missions/{mission_id}/reconstruction/model/point_cloud.ply",
+                f"missions/{mission_id}/reconstruction/model/dense_point_cloud_preview.ply",
+            )
+        )
+        expects_mesh = bool((recon_payload.get("mesh") or {}).get("status") == "AVAILABLE" or recon_payload.get("mesh_url"))
+        expects_pc = bool(int(recon_payload.get("point_count") or 0) > 0 or recon_payload.get("point_cloud_url"))
+        if (expects_mesh and not mesh_exists) or (expects_pc and not pc_exists and not mesh_exists):
+            recon_payload["artifacts_verified"] = False
+            recon_payload["quality_label"] = "3D artifacts unavailable, reprocess mission"
+            has_dets = bool(
+                (isinstance(detections, dict) and (detections.get("tracks") or detections.get("detections")))
+                or (isinstance(detections, list) and detections)
+            )
+            final_status = "partial" if has_dets else "failed"
+            integrity_error = "3D mesh/pointcloud artifacts missing from object storage; reprocess mission"
+        else:
+            recon_payload["artifacts_verified"] = True
 
     updates = {
         "status": final_status,
@@ -4853,7 +4924,7 @@ async def worker_job_complete(mission_id: str, request: Request, payload: Dict[s
         "objects_3d": metadata.get("objects_3d") or (semantic_scene.get("objects_3d") if semantic_scene else []) or [],
         "reconstruction": recon_payload,
         "processing": {
-            "step": "completed",
+            "step": "completed" if not integrity_error else "incomplete_artifacts",
             "progress": 100,
             "stage_timings": stage_timings,
             "device_info": device_info,
@@ -4867,6 +4938,8 @@ async def worker_job_complete(mission_id: str, request: Request, payload: Dict[s
         },
         "published_from_local": True,
     }
+    if integrity_error:
+        updates["error"] = integrity_error
     mission.update(updates, failure_stage="db_update")
 
     if db_eng is not None and check_database(db_eng):
@@ -6548,6 +6621,7 @@ def run_full_pipeline_task(
                 "scale": reconstruction_result.get("scale", {}),
                 "substage_timings": reconstruction_result.get("substage_timings", {}),
                 "sfm_attempts": reconstruction_result.get("sfm_attempts", []),
+                "camera_poses": reconstruction_result.get("camera_poses", []),
                 "camera_trajectory": reconstruction_result.get("camera_trajectory"),
                 "quality_metrics": reconstruction_result.get("quality_metrics"),
             },
@@ -7753,6 +7827,7 @@ async def get_mission_reconstruction(mission_id: str):
     else:
         is_success = bool(reconstruction.get("point_count", 0) > 0 or get_reconstruction_pointcloud_path(m_id) is not None)
     
+    _normalize_reconstruction_payload(reconstruction, m_id)
     reconstruction["success"] = is_success
     return {"success": is_success, "reconstruction": reconstruction}
 

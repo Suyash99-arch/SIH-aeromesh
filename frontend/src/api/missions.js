@@ -576,6 +576,15 @@ async function fetchMission(missionId, forceRefresh = true) {
     }
 
     if (response.status === 404) {
+      try {
+        const stored = JSON.parse(localStorage.getItem("aeromesh_active_jobs") || "{}");
+        if (stored && Object.prototype.hasOwnProperty.call(stored, missionId)) {
+          delete stored[missionId];
+          localStorage.setItem("aeromesh_active_jobs", JSON.stringify(stored));
+        }
+      } catch {
+        /* ignore storage errors */
+      }
       const lastLogged = loggedMissionStates.get(missionId);
       if (lastLogged !== "404") {
         loggedMissionStates.set(missionId, "404");
