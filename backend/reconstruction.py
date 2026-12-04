@@ -2754,7 +2754,7 @@ def run_reconstruction_pipeline(
     ordered_poses = sorted(camera_poses, key=lambda p: str(p.get("image_name") or ""))
     raw_traj = [
         [float(c[0]), float(c[1]), float(c[2])]
-        for c in (p.get("camera_center") for p in ordered_poses)
+        for c in (p.get("position") or p.get("camera_center") or p.get("center") for p in ordered_poses)
         if isinstance(c, (list, tuple)) and len(c) >= 3
     ]
     # Moving-average smooth (window=3) for camera trajectory
