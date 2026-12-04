@@ -13,3 +13,11 @@ test("ReconstructionViewer fetches presigned B2 URLs via format=json without for
   assert.match(viewerSrc, /format=json/);
   assert.match(viewerSrc, /await fetch\(data\.url,\s*\{\s*mode:\s*"cors",\s*cache:\s*"no-store"\s*\}/);
 });
+
+test("ReconstructionViewer reads nested mesh.status/face_count, keys Canvas on mission id, and shows reprocess banner when 3D artifacts missing", () => {
+  assert.match(viewerSrc, /reconstruction\?\.mesh\?\.status === 'AVAILABLE'/);
+  assert.match(viewerSrc, /reconstruction\?\.mesh\?\.face_count/);
+  assert.match(viewerSrc, /3D artifacts unavailable, reprocess mission/);
+  assert.match(viewerSrc, /key=\{\`\$\{mId \|\| "none"\}-\$\{viewerEpoch\}\`\}/);
+  assert.match(viewerSrc, /gl\.forceContextLoss\?\.\(\)/);
+});

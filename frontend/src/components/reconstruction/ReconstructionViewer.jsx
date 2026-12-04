@@ -1552,6 +1552,8 @@ function RendererLifecycleManager({ onContextLost, onContextRestored }) {
       }
       try {
         gl.renderLists?.dispose?.();
+        gl.dispose?.();
+        gl.forceContextLoss?.();
       } catch {
         /* renderer may already be disposed by React Three Fiber */
       }
@@ -1823,13 +1825,16 @@ export default function ReconstructionViewer({
 
   const hasMesh = Boolean(meshUrl);
   const hasPointCloud = Boolean(pointCloudUrl);
+  const artifactsMissing = Boolean(artifactsStatus !== null && !hasMesh && !hasPointCloud);
   const isReal = Boolean(
     hasMesh ||
     hasPointCloud ||
-    mission?.reconstruction?.status === "MESH_GENERATED" ||
-    mission?.reconstruction?.status === "RECONSTRUCTED" ||
-    (mission?.reconstruction?.sparse_point_count && mission.reconstruction.sparse_point_count > 0) ||
-    (mission?.reconstruction?.dense_point_count && mission.reconstruction.dense_point_count > 0)
+    (!artifactsMissing && (
+      mission?.reconstruction?.status === "MESH_GENERATED" ||
+      mission?.reconstruction?.status === "RECONSTRUCTED" ||
+      (mission?.reconstruction?.sparse_point_count && mission.reconstruction.sparse_point_count > 0) ||
+      (mission?.reconstruction?.dense_point_count && mission.reconstruction.dense_point_count > 0)
+    ))
   );
 
   const pointCount =
@@ -1861,7 +1866,7 @@ export default function ReconstructionViewer({
   const isApproxGeom = Boolean(
     mission?.reconstruction?.is_approximate ?? reconstructionMeta?.is_approximate ?? (tierUsed === 3 || tierUsed === 4)
   );
-  const qualityLabel =
+  const rawQualityLabel =
     reconstructionMeta?.quality_label ||
     mission?.reconstruction?.quality_label ||
     (isApproxGeom
@@ -1871,6 +1876,7 @@ export default function ReconstructionViewer({
         : hasPointCloud
           ? "Sparse only"
           : null);
+  const qualityLabel = artifactsMissing ? "3D artifacts unavailable" : rawQualityLabel;
 
   const scaleModeLabel =
     scaleStatus === "METRIC_SCALE" || scaleStatus === "METRIC_CALIBRATED" || scaleStatus === "ABSOLUTE_SCALE"
@@ -1935,7 +1941,7 @@ export default function ReconstructionViewer({
       >
         <WebGLBoundary>
           <Canvas
-            key={viewerEpoch}
+            key={`${mId || "none"}-${viewerEpoch}`}
             camera={{ position: [10, 20, 30], fov: 45, near: 0.1, far: 2500 }}
             dpr={[1, 1.5]}
             gl={{ antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: false }}
@@ -2013,7 +2019,7 @@ export default function ReconstructionViewer({
             </button>
           </div>
         )}
-        {!isReal && !contextUnavailable && artifactsStatus !== null && (
+        {(!isReal || artifactsMissing) && !contextUnavailable && artifactsStatus !== null && (
           <div
             role="status"
             style={{
@@ -2028,7 +2034,7 @@ export default function ReconstructionViewer({
               pointerEvents: "none",
             }}
           >
-            No 3D data for this mission
+            3D artifacts unavailable, reprocess mission
           </div>
         )}
 
@@ -2716,7 +2722,7 @@ export default function ReconstructionViewer({
             <span style={{ opacity: 0.35 }}>•</span>
             <span>{t("reconstruction.sparsePointCount")}: <b style={{ color: "#38bdf8" }}>{(mission?.reconstruction?.sparse_point_count ?? reconstructionMeta?.sparse_point_count ?? 0).toLocaleString()}</b></span>
             <span style={{ opacity: 0.35 }}>•</span>
-            <span>{t("reconstruction.meshFacesCount")}: <b style={{ color: "#a78bfa" }}>{mission?.reconstruction?.mesh_status === 'AVAILABLE' ? `${(mission?.reconstruction?.mesh_faces ?? reconstructionMeta?.mesh_faces ?? 0).toLocaleString()} ${t("sceneIntelligence.faces", "Faces")}` : t("sceneIntelligence.unavailable", "Unavailable")}</b></span>
+            <span>{t("reconstruction.meshFacesCount")}: <b style={{ color: "#a78bfa" }}>{(mission?.reconstruction?.mesh?.status === 'AVAILABLE' || mission?.reconstruction?.mesh_status === 'AVAILABLE' || reconstructionMeta?.mesh?.status === 'AVAILABLE') ? `${(mission?.reconstruction?.mesh?.face_count ?? mission?.reconstruction?.mesh_faces ?? reconstructionMeta?.mesh?.face_count ?? reconstructionMeta?.mesh_faces ?? 0).toLocaleString()} ${t("sceneIntelligence.faces", "Faces")}` : t("sceneIntelligence.unavailable", "Unavailable")}</b></span>
             <span style={{ opacity: 0.35 }}>•</span>
             <span>{t("missionCommand.fusedObjects")}: <b style={{ color: "#fbbf24" }}>{semanticObjects?.length || mission?.objects_3d?.length || mission?.spatial_fusion?.total_fused_objects || 0} {t("sceneIntelligence.semanticObjects", "Entities")}</b></span>
             <span style={{ opacity: 0.35 }}>•</span>

@@ -342,6 +342,10 @@ def _default_pipeline_runner(
     if isinstance(final_m.get("processing"), dict) and isinstance(final_m["processing"].get("stage_timings"), dict):
         for k, v in final_m["processing"]["stage_timings"].items():
             stage_timings.setdefault(k, v)
+    if isinstance(final_m.get("timings"), dict):
+        for k, v in final_m["timings"].items():
+            if v is not None:
+                stage_timings.setdefault(k, v)
     return {
         "staged_dir": staged_dir,
         "stage_timings": stage_timings,
