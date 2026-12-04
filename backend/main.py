@@ -4578,6 +4578,111 @@ async def admin_delete_mission(
     return {"success": True, "deleted": mission_id}
 
 
+_DEMO_MISSION_IDS = {
+    "5b42657c-2f5f-4b41-826b-0f7664e51954",
+    "72452997-c43e-40ca-8fa0-bace0476e4ee",
+    "aae53e06-76a2-4b8f-aded-f5ad48ac763a",
+}
+
+
+@app.post("/api/v1/admin/missions/{mission_id}/requeue")
+@app.post("/api/admin/missions/{mission_id}/requeue")
+async def admin_requeue_mission(
+    mission_id: str,
+    request: Request,
+    current_user: Optional[UserRecord] = Depends(get_current_user_optional),
+):
+    """Admin-only mission requeue: verify source video exists, clear stale results/claims, set status=video_uploaded."""
+    _require_writable_database()
+    _require_worker_admin(request, current_user)
+
+    if mission_id in _DEMO_MISSION_IDS:
+        raise HTTPException(status_code=409, detail="Cannot requeue seeded demo mission")
+
+    mission = MissionData(mission_id)
+    if not mission.data:
+        raise HTTPException(status_code=404, detail="Mission not found")
+
+    data = dict(mission.data)
+    if (
+        data.get("is_demo") is True
+        or data.get("created_by") == "demo_public"
+        or data.get("owner_id") == "demo_public"
+    ):
+        raise HTTPException(status_code=409, detail="Cannot requeue seeded demo mission")
+
+    storage = get_storage(DATA_DIR / "objects")
+    video_info = dict(data.get("video") or {})
+    filename = str(video_info.get("filename") or "").strip()
+    cand_keys = [
+        video_info.get("storage_key"),
+        f"missions/{mission_id}/original/{filename}" if filename else None,
+        f"missions/{mission_id}/original/video.mp4",
+        f"missions/{mission_id}/video.mp4",
+    ]
+    verified_key = next((k for k in cand_keys if k and storage.exists(k)), None)
+    if not verified_key and hasattr(storage, "_path"):
+        v_path = data.get("video_path")
+        if v_path and Path(v_path).is_file():
+            verified_key = str(v_path)
+    if not verified_key:
+        raise HTTPException(status_code=409, detail="Source video missing from storage; cannot requeue")
+
+    if not hasattr(storage, "_path") or not Path(verified_key).is_file():
+        video_info["storage_key"] = verified_key
+
+    # Clear stale claim/lease, published_from_local, and stale 3D/quality/detection artifacts
+    # Set explicitly to False/None because MissionRepository.upsert merges payloads.
+    data["published_from_local"] = False
+    for stale_key in (
+        "worker",
+        "worker_id",
+        "lease_token",
+        "lease_expires_at",
+        "processing_job_id",
+        "reconstruction",
+        "quality",
+        "frameQuality",
+        "reconstructability",
+        "spatial_fusion",
+        "objects_3d",
+        "detections",
+        "tracks",
+        "error",
+        "failed_stage",
+        "processing",
+        "timings",
+    ):
+        data[stale_key] = None
+
+    assets = dict(data.get("assets") or {})
+    for akey in ("mesh", "mesh_key", "pointCloud", "point_cloud_key"):
+        assets.pop(akey, None)
+    assets["video"] = f"/api/v1/missions/{mission_id}/video"
+    data["assets"] = assets
+    data["video"] = video_info
+    data["status"] = "video_uploaded"
+
+    mission.data = data
+    mission.save()
+
+    db_eng = get_configured_engine()
+    if db_eng is not None and check_database(db_eng):
+        from backend.models import WorkerLease
+        from sqlalchemy import delete as _sa_delete
+        with session_scope(db_eng) as sess:
+            sess.execute(_sa_delete(WorkerLease).where(WorkerLease.mission_id == mission_id))
+
+    _missions_list_cache["timestamp"] = 0.0
+    _missions_list_cache["data"] = []
+    return {
+        "success": True,
+        "mission_id": mission_id,
+        "status": "video_uploaded",
+        "video_storage_key": verified_key,
+    }
+
+
 @app.get("/api/v1/worker/jobs/next")
 @app.get("/api/worker/jobs/next")
 async def worker_claim_next_job(
@@ -7010,6 +7115,14 @@ async def process_video(
     mission = MissionData(mission_id)
     if not mission.data:
         raise HTTPException(status_code=404, detail="Mission not found")
+
+    if (
+        mission_id in _DEMO_MISSION_IDS
+        or mission.data.get("is_demo") is True
+        or mission.data.get("created_by") == "demo_public"
+        or mission.data.get("owner_id") == "demo_public"
+    ):
+        raise HTTPException(status_code=409, detail="Demo missions cannot be reprocessed")
 
     active_job_id = mission.data.get("processing_job_id")
     if str(mission.data.get("status", "")).lower() == "processing" and active_job_id:
